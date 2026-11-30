@@ -33,6 +33,7 @@ C_CYAN="\033[36m"
 C_GRAY="\033[38;5;249m"
 C_PATH="\033[38;5;67m"
 C_SKY="\033[38;5;117m"
+C_ORANGE="\033[38;5;208m"
 
 # ── Git status symbols ──
 GIT_SYM_STASH="*"      # stash count
@@ -475,6 +476,11 @@ line1+="🧠 ${C_CYAN}${model}${C_RESET}"
 if [ -n "$effort" ] && [ "$effort" != "null" ]; then
     effort_color=$(get_effort_color "$effort")
     line1+=" | ${effort_color}💪 ${effort}${C_RESET}"
+fi
+
+# SSH badge: SSH 세션 안에서 claude 실행 시 표시
+if [ -n "$SSH_TTY" ] && [ -n "$SSH_CONNECTION" ]; then
+    line1+=" | ${C_ORANGE}SSH${C_RESET}"
 fi
 
 # Git branch + status: (*1 +3 !2 ?1 ~1)
