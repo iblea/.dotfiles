@@ -26,6 +26,8 @@ return {
             win_options = {
                 concealcursor = { rendered = 'nc' },
             },
+            -- HTML 주석(<!-- -->) 숨김 해제
+            html = { comment = { conceal = false } },
         })
         require('render-markdown').enable()
     end,
