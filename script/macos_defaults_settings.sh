@@ -17,3 +17,8 @@ defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys -dict-add 60 \
 
 /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u
 
+
+# 서비스 단축키
+defaults write com.apple.finder NSUserKeyEquivalents -dict "New Ghostty Window Here" "@e"
+killall Finder
+
