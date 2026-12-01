@@ -399,6 +399,11 @@ if [ -f "$HOME/.dotfiles/bindkey/bindkey.sh" ]; then
 fi
 # M-h: 입력 중인 줄 보존(push-line) 후 ll 실행 (oh-my-zsh의 M-l -> ls 방식)
 bindkey -s "\eh" "^q ll\n"
+# 단독 입력된 UTF-8 continuation 바이트(0x80-0xBF) 무시
+# (ESC/Alt 뒤 한글 입력 시 남는 깨진 바이트의 <ffffffff> 표시 방지)
+_ignore-stray-byte() { }
+zle -N _ignore-stray-byte
+bindkey -R "\M-^@-\M-?" _ignore-stray-byte
 
 # ssh-agent
 if [ -f "$HOME/.dotfiles/script/ssh-agent-init.sh" ]; then

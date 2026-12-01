@@ -249,6 +249,7 @@ The following is an explanation of the user-defined command.
 | Other | `;tim` | Open file in tim | - |
 | Other | `;ssh [host/destination] [command]` | Connect SSH and execute command | - |
 | Other | `;web` / `;browser` `[browser/MCP name]` | Allow using a real browser or browser-controlling MCP | - |
+| Other | `;show` / `;rn` `[start/stop] [file]` | Start / stop a markdown browser preview server (`mdview.sh`) | - |
 | Other | `;market [opts]` | Call skill `market` | - |
 | Other | `;trading [opts]` | Call skill `trading` | - |
 | Translate | `;kor [opts]` | Call skill `kor` (translate to Korean) | translator |
@@ -386,6 +387,26 @@ The following is an explanation of the user-defined command.
     - `;web 이 페이지 로그인해서 스크린샷 찍어줘` -> Any available browser / browser-controlling MCP can be used.
     - `;browser ego lite 이 사이트 폼 채워줘` -> Use only the ego-lite browser (`ego-browser` skill).
     - `;web playwright localhost:3000 열어서 버튼 눌러봐` -> Use only Playwright MCP.
+
+- When receiving the command **;show** or **;rn**, start or stop a browser preview server for a markdown file using `~/.dotfiles/script/mdview.sh`.
+  - The command is entered in the form `;show [start/stop] [file]` or `;rn [start/stop] [file]`.
+  - Action
+    - If no action option is given, or `start` is given: run `mdview.sh start <file.md>` and show the printed URL to the user.
+    - If `stop` is given: run `mdview.sh stop [<file.md>]`.
+  - Target file
+    - If a file name or file path is given, use that file.
+    - If no file name is given:
+      - `start`: use the markdown file you most recently created or modified in this conversation. If there is none, ask the user which file to render.
+      - `stop`: stop all preview servers started by this session (`mdview.sh stop` without a file).
+  - Never pass the `-o` option. Do not open the browser yourself; the user opens the printed URL. (Browser Usage Rule)
+  - Use `mdview.sh list` to check the preview servers started by this session.
+  - The server also stops automatically when the markdown file is deleted, or when the Claude Code session that started it exits (identified by `CLAUDE_PID`).
+  - Do not use `mdview.sh` in any other way. Run it only while handling this command, never on your own initiative.
+  - Example
+    - `;show` -> `mdview.sh start <markdown file most recently created/modified in this conversation>`
+    - `;rn docs/report.md` or `;show start docs/report.md` -> `mdview.sh start docs/report.md`
+    - `;show stop` -> `mdview.sh stop`
+    - `;rn stop docs/report.md` -> `mdview.sh stop docs/report.md`
 
 - When receiving the command **;market**, Call `market` skill and use it with options.
 - When receiving the command **;trading**, Call `trading` skill and use it with options.
