@@ -1,4 +1,5 @@
 
+# echo $PROFILE
 # change username_windows to custom_user
 # vim $PROFILE
 function jcd {
@@ -11,4 +12,6 @@ function clear { Clear-Host }
 function cc { Clear-Host }
 function vi { vim.exe @args }
 function home { Set-Location "$HOME" }
+function abs { Convert-Path -Path $args }
+
 

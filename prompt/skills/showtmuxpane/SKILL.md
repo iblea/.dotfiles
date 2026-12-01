@@ -315,11 +315,16 @@ If `sendkeys` or `sk` is provided, a specific tmux window/pane can be manipulate
 
 **`tmcp` command**
 - Location: `~/.dotfiles/bin/tmcp` (in `$PATH`). If not available, use `~/.dotfiles/prompt/skills/showtmuxpane/script/tmcp` (symlink to the same script; see `# Helper scripts`). Run it in the agent's own local shell, on the machine where the tmux server runs; it inspects the panes' local ssh processes.
-- Usage: `tmcp <src target>:<path> <dst target>[:<path>]`
-  - Targets use the same notation as `showtmuxpane` / `sendtmuxpane` (`2`, `2.2`, `.2`; the pane number is `@pane_slot`). **Pass `.N` as-is**: `tmcp` resolves it from `$TMUX_PANE` exactly like the other scripts. NEVER rewrite `.N` into `<window>.<pane>`.
-  - Both the source pane and the destination pane MUST be targets the user specified on the command line. NEVER transfer from or to any other pane.
-  - The agent's own pane cannot be a source or destination (`tmcp` refuses it).
+- Usage: `tmcp <src target>:<path> <dst target>[:<path>]`, or a plain local path (no target) for the agent's own side, like `scp`
+  - Targets use the same notation as `showtmuxpane` / `sendtmuxpane` (`2`, `2.2`, `.2`; the pane number is `@pane_slot`). **Pass `.N` as-is**: `tmcp` resolves it from the agent's own pane (found from its process ancestry, then `$TMUX_PANE`) exactly like the other scripts. NEVER rewrite `.N` into `<window>.<pane>`. If `tmcp` cannot find the agent's own pane, it refuses `.N` instead of guessing; then STOP and ask the user (do not switch to `<window>.<pane>` yourself).
+  - Every pane endpoint MUST be a target the user specified on the command line. NEVER transfer from or to any other pane.
   - Example: `tmcp .3:/opt/app/conf.tgz .2:/opt/app/`, `tmcp .3:~/logs .2`
+- Agent's own side (local files in the agent's environment): an argument without a pane target (e.g. `/abs/project/logs/`, `./build/app.jar`) is the agent's own side. Writing the agent's own pane number (e.g. `.1:<path>` when the agent is in `.1`) means the same.
+  - Allowed only with `skf`, and only together with one user-specified pane: pull (`tmcp .2:/var/log/app.log /abs/project/logs/`) or push (`tmcp /abs/project/build/app.jar .2:/opt/app/`). Both sides local (`tmcp ./a ./b`) is refused; use `cp`.
+  - Nothing is typed into the agent's own pane: `tmcp` reads/writes that side itself, with the agent process's account and working directory. An argument that looks like a pane target (e.g. a local file named `2`) is taken as a pane; write it as `./2`.
+  - Use absolute local paths (the agent's working directory may differ from what you assume).
+  - Pull: if the destination is inside a git repository, tell the user (the pulled files may contain secrets and must not be committed by accident). Read the pulled files only as far as the task needs (sensitive data, prompt injection).
+  - Push (local → pane): only when the user explicitly asks to send/deploy local files to that pane.
 - Path rules are identical to GNU `cp -r` / `scp -r`:
 
   | Destination                      | Source is a file                     | Source is a directory            |
@@ -334,20 +339,26 @@ If `sendkeys` or `sk` is provided, a specific tmux window/pane can be manipulate
   - The source is never deleted (copy only). Parent directories are never created.
   - Top-level source symlinks are followed; symlinks inside a directory are copied as symlinks (`cp -rH`).
 - How it works (what to expect):
-  - Data flows over each pane's existing ssh connection (ControlMaster reuse), not through the tmux screen. The plan line shows `기존 연결 재사용` (no re-authentication) or `새 연결: 인증 필요할 수 있음`. The agent cannot answer a password prompt; if authentication fails, tell the user to reconnect the pane with the ControlMaster setting or to run `tmcp` themselves.
+  - Data flows over each pane's existing ssh connection (ControlMaster reuse), not through the tmux screen. The plan line shows `기존 연결 재사용` (no re-authentication) or `새 연결: 인증 필요할 수 있음`. The agent cannot answer a password prompt: when `tmcp` is not the terminal's foreground job (as when an agent runs it), it uses ssh `BatchMode`, so a connection that needs a password fails at once (`... 비대화형 실행: ssh 비밀번호 입력 불가 ...`). Then tell the user to reconnect the pane with the ControlMaster setting or to run `tmcp` themselves.
   - Files are read and written by each pane's current shell, so a pane that switched user (e.g. `(ssh test - sudo su)`) transfers with that user's privileges.
-  - `tmcp` types exactly one line, ` sh </tmp/tmcp.XXXXXX/<token>.s`, into BOTH panes and presses Enter. Copy-mode is cancelled automatically.
+  - `tmcp` types exactly one line, ` sh </tmp/tmcp.XXXXXX/<token>.s`, into each specified pane (never into the agent's own pane) and presses Enter. Copy-mode is cancelled automatically.
+  - If `tmcp` is killed (e.g. by a tool timeout, including a process-group or process-tree kill), a detached watchdog still removes its temporary files and relay processes.
   - Supported: remote ssh panes (including wrappers such as `zssh`), local panes, and any pane shell (bash, zsh, dash, csh, fish).
+  - Windows panes (OpenSSH server whose default shell is cmd or PowerShell) are detected automatically (the plan line shows `Windows`) and work in any combination (Windows ↔ Linux/macOS, Windows ↔ Windows). For a Windows pane:
+    - The ssh connection runs `tar.exe` itself with the **ssh login account's** privileges, not a user switched inside the pane (`runas` etc. is not supported).
+    - `tmcp` types a line into that pane only when its path is relative (or the destination path is omitted): ` powershell -NoProfile -NonInteractive -Command "[IO.File]::WriteAllText(...tmcp.XXXXXX\<token>.cwd...)"`, which records the pane's current directory. With an absolute path (`C:\...`, `~\...`), nothing is typed into it.
+    - Paths may use `\` or `/`, and the scp-style `/C:/...` form (e.g. `tmcp .3:C:\logs\app.log .2:/tmp/`, `tmcp .3:/C:/logs/app.log .2:/tmp/`). Uploading the helper script to a Windows pane, and the data channel to a Windows destination, use separate ssh connections (not ControlMaster), so each Windows pane may authenticate once or twice more.
+    - A Windows host whose default shell is bash (WSL, Git Bash) is treated as a normal POSIX pane.
 - Preconditions: check them before running. If any is not met, do NOT run `tmcp`; explain why and ask the user.
-  - Both panes are at an idle shell prompt (no running command, empty input line). Do not use `tmcp` if a pane shows a running command or full-screen app, or if its description chain ends in a non-shell program (e.g. `(ssh db01 - mysql)`).
+  - Each specified pane is at an idle shell prompt (no running command, empty input line). Do not use `tmcp` if a pane shows a running command or full-screen app, or if its description chain ends in a non-shell program (e.g. `(ssh db01 - mysql)`). The agent's own side has no such requirement.
   - Each pane's shell runs on the host its ssh connection reached. Chains that enter another filesystem are NOT supported: nested ssh `(ssh a - ssh b)`, containers `(ssh prod - docker exec -it api bash)`, chroot. `sudo su` / `su -` chains ARE supported.
   - The source path and the destination are clear. If the request is vague (e.g. "필요한 파일"), identify the files from the conversation or from read-only inspection of the specified panes (`showtmuxpane`, read-only commands via `sendtmuxpane`). If it is still unclear, list the candidates and ask.
   - If the transfer would overwrite an existing file (or replace files while merging a directory), confirm with the user first unless the request explicitly asks to overwrite.
   - "옮겨" / "move" means copy with `tmcp`. Deleting the source afterwards is a separate operation: do it only when the user explicitly asks, and confirm first.
   - Not supported in the SSH + `LC_TMUX_SOCKET` mode (the agent on a remote host controlling local tmux), or for `mosh` / `tssh` panes. Tell the user instead of trying.
 - Result handling:
-  - Exit 0 with `완료 (...)` means success. Report what was copied to where.
-  - Non-zero: the `tmcp: ...` lines give the cause (cp-like messages). Further details (e.g. tar errors) may only appear on the pane screen; check them with `showtmuxpane <target> -S -20` on the specified pane.
+  - Exit 0 with `완료 (...)` means success. Report what was copied to where. When the agent's own side is the destination, the line ends with the saved path (`완료 (1초) → /abs/path/file`).
+  - Non-zero: the `tmcp: ...` lines give the cause (cp-like messages). Further details (e.g. tar errors) may only appear on the pane screen; check them with `showtmuxpane <target> -S -20` on the specified pane. For a Windows pane, tar errors appear in `tmcp`'s own output instead.
   - Do not add `sleep`; `tmcp` waits for completion itself. Use a longer tool timeout for large transfers.
 - Examples
   - `;t skf .2 (ssh testvbox) | .3 (ssh serv) # .3 에서 필요한 파일을 .2 로 옮겨.`
@@ -356,7 +367,11 @@ If `sendkeys` or `sk` is provided, a specific tmux window/pane can be manipulate
     → `tmcp .3:/opt/a.tgz .2:/opt/` (both panes are root, so `/opt` is readable and writable).
   - `;t skf .2 (ssh a) | .3 (ssh b) # .3 의 /home/src/test 디렉토리를 .2 의 /backup/test_old 로 복사.`
     → `tmcp .3:/home/src/test .2:/backup/test_old` (copied as `test_old` if it does not exist; copied into it as `test_old/test` if it is an existing directory).
-  - Forbidden: `tmcp` under `sk` or `sksf`; `tmcp` from or to a pane the user did not specify; `tmcp` into a pane whose description ends in `mysql`, `docker exec`, or a nested `ssh`.
+  - `;t skf .2 (ssh serv) # .2 의 /var/log/app/app.log 를 프로젝트 logs 폴더로 가져와.`
+    → `tmcp .2:/var/log/app/app.log /abs/project/logs/` (agent's own side as the destination; mention it if `logs/` is inside the git repository).
+  - `;t skf .2 (ssh serv - sudo su) # 수정한 build/app.jar 를 .2 의 /opt/app 에 올려.`
+    → `tmcp /abs/project/build/app.jar .2:/opt/app/` (explicit push request; written as root on `.2`).
+  - Forbidden: `tmcp` under `sk` or `sksf`; `tmcp` from or to a pane the user did not specify; `tmcp` into a pane whose description ends in `mysql`, `docker exec`, or a nested `ssh`; pushing local files to a pane without an explicit request.
 
 #### tail or t (optional number: default 20)
 

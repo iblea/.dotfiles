@@ -5,6 +5,8 @@
 #   tmcp 2.3:/opt/a.tgz 1.2                          # 1.2 셸의 현재 디렉토리에 a.tgz
 #   tmcp .2:/home/src/test.tgz .3:/opt/opttest.tgz   # opttest.tgz로 이름 변경 (디렉토리면 그 안에 test.tgz)
 #   tmcp 2.2:/home/src/test 1.2:/home/usr/dream      # dream이 디렉토리면 dream/test, 없으면 dream으로 복사
+#   tmcp .2:/var/log/app.log ./                      # 현재 pane(tmcp 실행 위치)의 현재 디렉토리로 (scp처럼 로컬 경로)
+#   tmcp ./build/app.jar .2:/opt/app/                # 현재 pane에서 .2로
 #
 # 목적지 규칙 (GNU cp -r / scp -r 과 동일)
 #   - 기존 디렉토리: 그 안에 원래 이름으로 (같은 이름 디렉토리는 병합, 같은 이름 파일은 덮어씀)
@@ -36,11 +38,31 @@
 #
 #     (~/.ssh/cm 디렉토리는 미리 생성: mkdir -m 700 ~/.ssh/cm)
 #
-# - 두 pane 모두 입력 줄이 빈 셸 프롬프트 상태여야 함 (전체화면 앱 실행 중이면 거부)
+# - 두 pane 모두 입력 줄이 빈 셸 프롬프트 상태여야 함 (전체화면 앱 실행 중이면 거부, 현재 pane 제외)
 # - ssh를 감싼 래퍼(zssh, autossh, sshpass 등)로 접속한 pane도 지원
 # - pane 셸 종류 무관 (bash, zsh, dash, csh, fish 등, 실제 실행은 sh)
 # - 한계: 중첩 ssh(pane 안에서 다시 ssh), mosh 미지원
 # - 임시 FIFO 위치: TMCP_TMPDIR (기본 /tmp)
+#
+# Windows pane (OpenSSH 서버, 기본 셸 cmd/PowerShell): 상대 OS 무관 (Windows끼리도 가능)
+#   - 접속 시 원격 기본 셸 판별 → Windows면 FIFO 대신 ssh 채널이 직접 tar.exe(내장 bsdtar) 실행
+#     (실행 스크립트·상태 파일은 %TEMP%\tmcp.XXXXXX, 원격 설치 불필요, Windows 10 1803+)
+#   - 권한은 ssh 로그인 계정 기준, pane에는 상대 경로일 때만 현재 디렉토리 확인용
+#     " powershell ..." 한 줄 입력
+#   - Windows로 보낼 때 보내는 쪽 GNU tar는 pax 포맷 사용 (기본 gnu 포맷의 한글 이름을 bsdtar가 못 읽음)
+#   - 받는 쪽 Windows: 새 파일은 상위 디렉토리 권한 상속, 기존 파일은 내용만 교체 (전송 실패 시 원본 유지)
+#   - stdin으로 보내는 호출(스크립트 업로드, 받는 쪽 데이터)은 ControlMaster 없이 별도 연결
+#     (Windows sshd 다중 채널 stdin 문제 회피, Windows pane마다 인증이 1~2회 추가될 수 있음)
+#   - 한계: pane 안에서 계정을 바꾼 셸(runas 등) 미지원, 실행 정책이 GPO로 막힌 환경 미지원,
+#     기본 셸이 bash(WSL·Git Bash)인 Windows는 기존 POSIX 방식으로 처리
+#
+# 현재 pane (tmcp를 실행한 pane, AI 에이전트 pane 포함)
+#   - 로컬 경로만 쓰거나(scp처럼) 자기 pane 번호를 쓰면 현재 pane: 키 입력 없이 tmcp가 직접 읽고 씀
+#     (계정·현재 디렉토리는 tmcp를 실행한 프로세스 기준, pane 표기와 같은 이름의 로컬 파일은 ./2 처럼 지정)
+#   - 현재 pane 판별: 조상 프로세스 중 pane 프로세스 (없으면 TMUX_PANE), 못 찾으면 ".N" 표기 거부
+#   - 비대화형 실행(에이전트 등, 터미널 포그라운드 아님): ssh BatchMode(비밀번호 프롬프트 대신 즉시 실패),
+#     진행률 표시 끔
+#   - 강제 종료(SIGKILL, 프로세스 그룹·트리 종료) 대비: 별도 프로세스 그룹의 감시 프로세스가 중계·임시 파일 정리
 
 set -o pipefail
 
@@ -65,8 +87,58 @@ word() {
     esac
 }
 
-# "pane:경로" 분리 → SP, SPATH
-split() { case $1 in *:*) SP=${1%%:*}; SPATH=${1#*:} ;; *) SP=$1; SPATH="" ;; esac; }
+# PowerShell 작은따옴표 인용 (' ‘ ’ ‚ ‛ 모두 따옴표로 취급되므로 두 번 씀)
+psq() {
+    local s=$1 c
+    for c in "'" '‘' '’' '‚' '‛'; do s=${s//"$c"/"$c$c"}; done
+    printf "'%s'" "$s"
+}
+
+# ===== Windows pane 경로·명령 (기본 셸 cmd: wcmd / PowerShell: wps) =====
+os_of() { if [ "$1" = src ]; then echo "$SRC_OS"; else echo "$DST_OS"; fi; }
+is_win() { [ "$(os_of "$1")" != posix ]; }
+wtemp() { if [ "$(os_of "$1")" = wps ]; then printf '$env:TEMP'; else printf '%%TEMP%%'; fi; }
+wdir() { if [ "$1" = src ]; then printf '%s\\%s' "$(wtemp src)" "$SD"; else printf '%s\\%s' "$(wtemp dst)" "$DD"; fi; }
+# cmd는 따옴표로 시작하는 명령의 따옴표를 벗기므로 따옴표 없이 시작
+wtar() { if [ "$(os_of "$1")" = wps ]; then printf '& "$env:SystemRoot\\System32\\tar.exe"'; else printf '%%SystemRoot%%\\System32\\tar.exe'; fi; }
+
+# scp/sftp식 드라이브 표기(/C:/...) → C:/...
+win_path() { case $1 in [\\/][A-Za-z]:*) printf '%s' "${1#?}" ;; *) printf '%s' "$1" ;; esac; }
+
+# Windows 경로가 상대 경로인지 (pane 셸의 현재 디렉토리 필요)
+win_rel() { case $1 in [A-Za-z]:[\\/]*|'~'|'~'[\\/]*|[\\/][\\/]*) return 1 ;; esac; return 0; }
+
+# pane 표기인지 (goto-window-pane.sh 규칙: "2", "2.2", "2 2", ".2", %ID)
+is_pane() { printf '%s' "$1" | grep -Eq '^ *(%[0-9]+|\.[0-9]+|[0-9]+([. ]+[0-9]+)?) *$'; }
+
+# 인자 해석 → EP_SELF(현재 pane 여부), EP_SPEC(pane 표기), EP_PATH(경로)
+#   "<pane>:<경로>", "<pane>"(받는 쪽: pane 셸의 현재 디렉토리), 그 외는 로컬 경로 = 현재 pane (scp처럼)
+parse_ep() {
+    EP_SELF="" EP_SPEC="" EP_PATH=""
+    case $1 in
+        *:*) if is_pane "${1%%:*}"; then EP_SPEC=${1%%:*}; EP_PATH=${1#*:}; return; fi ;;
+        *)   if is_pane "$1"; then EP_SPEC=$1; return; fi ;;
+    esac
+    EP_SELF=1; EP_PATH=$1
+}
+
+# tmcp를 실행한 pane: 조상 프로세스 중 pane 프로세스 (에이전트가 TMUX_PANE을 걸러도 판별), 없으면 TMUX_PANE
+self_pane() {
+    local map p=$$ id
+    map=$(tmux list-panes -a -F '#{pane_pid} #{pane_id}' 2>/dev/null)
+    while [ -n "$map" ] && [ -n "$p" ] && [ "$p" -gt 1 ]; do
+        id=$(awk -v p="$p" '$1 == p { print $2; exit }' <<< "$map")
+        if [ -n "$id" ]; then echo "$id"; return; fi
+        p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
+    done
+    [ -n "${TMUX_PANE:-}" ] && tmux display-message -p -t "$TMUX_PANE" '#{pane_id}' 2>/dev/null
+}
+
+# 터미널 포그라운드 실행인지 (아니면 AI 에이전트·백그라운드 실행)
+interactive() { local tp pg; read -r tp pg <<< "$(ps -o tpgid=,pgid= -p $$ 2>/dev/null)"; [ -n "$tp" ] && [ "$tp" = "$pg" ]; }
+
+# 비대화형 실행에서 원격 준비 실패 시 안내
+auth_hint() { [ -n "$INTERACTIVE" ] || [ -n "$1" ] || printf ' (비대화형 실행: ssh 비밀번호 입력 불가 → 사용자가 해당 pane의 ssh 연결·ControlMaster 확인 필요)'; }
 
 # pane 표기 → pane_id (goto-window-pane.sh 규칙, ".N"은 $2 pane의 창 기준)
 pane_id_of() {
@@ -77,7 +149,9 @@ pane_id_of() {
             tmux list-panes -a -F '#{pane_id}' | grep -qx -- "$in" || die "pane 없음: $1"
             echo "$in"; return ;;
         .*)
-            if [ -n "$2" ]; then win=$(tmux display-message -p -t "$2" '#I'); else win=$(tmux display-message -p '#I'); fi
+            # 현재 pane을 모르면 활성 창으로 대신하지 않음 (다른 창의 pane을 잘못 지정할 수 있음)
+            [ -n "$2" ] || die "현재 pane을 찾을 수 없어 .N 표기 불가 (창.pane 또는 %ID로 지정): $1"
+            win=$(tmux display-message -p -t "$2" '#I')
             slot=${in#.} ;;
         *.*) win=${in%%.*}; slot=${in#*.} ;;
         *)   win=$in; slot=$(tmux show-options -gv pane-base-index 2>/dev/null); slot=${slot:-0} ;;
@@ -103,15 +177,15 @@ find_ssh() {
     done
 }
 
-# pane_id → 채널 실행기(RUN), 로컬 여부(LOCAL), 표시용 설명(DESC)
+# pane_id → 채널 실행기(RUN), 로컬 여부(LOCAL), 원격 셸 종류(OS), 표시용 설명(DESC)
 resolve() {
-    local id=$1 pid a o rest val i dest="" label cp
+    local id=$1 pid a o rest val i dest="" label cp conn
     local -a args opts envs
     label=$(tmux display-message -p -t "$id" '#{window_index}.#{@pane_slot}')
     pid=$(find_ssh "$id")
 
     if [ -z "$pid" ]; then
-        RUN=(sh -c); LOCAL=1; DESC="$label (local)"
+        RUN=(sh -c); RUN1=(sh -c); LOCAL=1; OS=posix; DESC="$label (local)"
         return
     fi
     LOCAL=""
@@ -126,6 +200,8 @@ resolve() {
 
     # tty 해제, 설정 파일의 RemoteCommand/포워딩 무시, 기존 연결 재사용 (없으면 60초 유지 연결 생성)
     opts=(-T -o RemoteCommand=none -o ClearAllForwardings=yes -o ControlMaster=auto -o ControlPersist=60)
+    # 비대화형 실행: 인증 프롬프트(에이전트 화면에 뜨고 멈춤) 대신 즉시 실패, 앞에 둬야 pane의 ssh 옵션보다 우선
+    [ -n "$INTERACTIVE" ] || opts=(-o BatchMode=yes "${opts[@]}")
     i=1
     while [ $i -lt ${#args[@]} ]; do
         a=${args[i]}; i=$((i + 1))
@@ -154,11 +230,28 @@ resolve() {
     cp=$("${envs[@]}" ssh -G "${opts[@]}" "$dest" 2>/dev/null | awk '$1 == "controlpath" { print $2 }')
     if [ -z "$cp" ] || [ "$cp" = none ]; then opts+=(-o "ControlPath=$HOME/.ssh/tmcp-%C"); fi
     RUN=("${envs[@]}" ssh "${opts[@]}" "$dest")
+    # 전용 연결 실행기 (Windows에 stdin으로 데이터를 보내는 호출용, ssh는 먼저 나온 -o 값 사용)
+    RUN1=("${envs[@]}" ssh -o ControlMaster=no -o ControlPath=none "${opts[@]}" "$dest")
     if "${envs[@]}" ssh -O check "${opts[@]}" "$dest" >/dev/null 2>&1; then
-        DESC="$label (ssh $dest, 기존 연결 재사용)"
+        conn="기존 연결 재사용"
     else
-        DESC="$label (ssh $dest, 새 연결: 인증 필요할 수 있음)"
+        conn="새 연결: 인증 필요할 수 있음"
     fi
+
+    # 원격 기본 셸 판별: cmd → "Windows_NT $env:OS", PowerShell → "%OS%" "Windows_NT", sh 계열 → "%OS% :OS"
+    case $("${RUN[@]}" 'echo %OS% $env:OS' </dev/null 2>/dev/null | tr -d '\r' | tr '\n' ' ') in
+        Windows_NT*)  OS=wcmd; conn="Windows, $conn" ;;
+        *Windows_NT*) OS=wps;  conn="Windows PowerShell, $conn" ;;
+        *)            OS=posix ;;
+    esac
+    DESC="$label (ssh $dest, $conn)"
+}
+
+# 현재 pane(tmcp를 실행한 쪽): 키 입력 없이 tmcp가 직접 실행, 항상 로컬
+#   (find_ssh 미사용: 에이전트 등이 띄운 ssh를 pane의 ssh로 오인하지 않게)
+resolve_self() {
+    RUN=(sh -c); RUN1=(sh -c); LOCAL=1; OS=posix
+    if [ -n "$ME" ]; then DESC="$(tmux display-message -p -t "$ME" '#{window_index}.#{@pane_slot}') (현재 pane)"; else DESC="(현재 위치)"; fi
 }
 
 # pane 키 입력이 ssh까지 가는지 확인: pane tty의 포그라운드 그룹이
@@ -197,7 +290,7 @@ setup_cmd() {    # $1 FIFO 권한 (보내는 쪽 622: pane 셸이 씀 / 받는 �
 
 # 임시 FIFO 정리: O_RDWR로 열었다 닫아 대기 중인 open을 깨운 뒤 삭제
 cleanup_cmd() {    # $1 디렉토리
-    echo "$TK; f=$1/\$t.f; if [ -p \"\$f\" ]; then exec 3<>\"\$f\"; exec 3>&-; sleep 0.2; fi; rm -f \"\$f\" $1/\"\$t.st\" $1/\"\$t.e\" $1/\"\$t.s\"; rmdir $1"
+    echo "$TK; f=$1/\$t.f; if [ -p \"\$f\" ]; then exec 3<>\"\$f\"; exec 3>&-; sleep 0.2; fi; rm -f \"\$f\" $1/\"\$t.st\" $1/\"\$t.e\" $1/\"\$t.s\" $1/\"\$t.p\"; rmdir $1"
 }
 
 # pane 셸이 실행할 스크립트를 임시 디렉토리에 저장 (644, 토큰은 stdin으로 전달)
@@ -208,7 +301,9 @@ put_script() {    # $1 src|dst, $2 디렉토리, $3 스크립트 내용
 # 임시 디렉토리의 파일 읽기 ($2 확장자: st 상태 / e 에러)
 #   상태: 보내는 쪽 "S <종류> <종료 코드>" (종류 F/D/X), 받는 쪽 "S <종료 코드>"
 read_tmp() {    # $1 src|dst, $2 확장자
-    if [ "$1" = src ]; then
+    if is_win "$1"; then
+        "$1" "type \"$(wdir "$1")\\$TOKEN.$2\"" </dev/null | tr -d '\r'
+    elif [ "$1" = src ]; then
         printf %s "$TOKEN" | src "$TK; cat <$SD/\"\$t.$2\""
     else
         printf %s "$TOKEN" | dst "$TK; cat <$DD/\"\$t.$2\""
@@ -218,10 +313,178 @@ status_of() { read_tmp "$1" st | tr '\n' ' '; }
 
 valid_dir() { case $1 in "$TMPBASE"/tmcp.*) case $1 in *[!A-Za-z0-9/._-]*) return 1 ;; esac ;; *) return 1 ;; esac; }
 
-meter() { if command -v pv >/dev/null 2>&1; then pv; else cat; fi; }
+meter() { if [ -n "$INTERACTIVE" ] && [ -t 2 ] && command -v pv >/dev/null 2>&1; then pv; else cat; fi; }
 
 src() { "${SRC_RUN[@]}" "$@"; }
 dst() { "${DST_RUN[@]}" "$@"; }
+src1() { "${SRC_RUN1[@]}" "$@"; }
+dst1() { "${DST_RUN1[@]}" "$@"; }
+
+# ===== Windows pane: FIFO 대신 ssh 채널의 PowerShell 스크립트가 tar.exe 실행 =====
+# PowerShell이 채널 stdin을 직접 읽으면 멈추므로 tar.exe가 채널 stdin/stdout을 그대로 상속
+# stdin으로 데이터를 보내는 호출(스크립트 업로드, 받는 쪽 데이터)은 전용 연결(src1/dst1) 사용:
+#   같은 연결에서 다른 채널(상태 조회, pane 자신의 세션 등)이 열고 닫히면 Windows sshd가
+#   아직 안 읽힌 stdin 데이터·EOF를 자식 프로세스에 넘기지 않아 tar.exe가 멈춤
+# 나머지 호출은 stdin을 /dev/null로 (터미널 입력 소비 방지)
+# 상태 파일 형식은 POSIX와 동일 (보내는 쪽 "S <종류> <종료 코드>", 받는 쪽 "S <종료 코드>")
+
+# 실행 스크립트 (PowerShell 5.1은 BOM 없는 파일을 ANSI로 읽으므로 UTF-8 BOM 추가)
+win_script() {    # $1 src|dst, $2 pane 현재 디렉토리 필요 여부 (1/빈값)
+    printf '\357\273\277'
+    printf '$t=%s; $role=%s; $nc=%s; $sp=%s; $dd=%s; $sb=%s\n' "$(psq "$TOKEN")" "$(psq "$1")" \
+        "$([ -n "$2" ] && echo '$true' || echo '$false')" "$(psq "$SRC")" "$(psq "$DDIR")" "$(psq "$sbase")"
+    cat <<'EOF'
+$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+$d = $PSScriptRoot; $k = $null; $started = $false; $r = 1
+
+# 상태·에러 기록 (tmcp가 읽는 중이라 열기 실패하면 재시도)
+function Add($e, $s) {
+    for ($n = 0; ; $n++) {
+        try { [IO.File]::AppendAllText("$d\$t.$e", "$s`n"); return } catch { if ($n -ge 20) { throw }; Start-Sleep -Milliseconds 50 }
+    }
+}
+function St($s) { Add 'st' $s }
+function Er($m) { Add 'e' "tmcp: $m" }
+
+# tmcp가 만들 파일 대기 (내용 끝 '*'), 임시 디렉토리가 지워지면(tmcp 종료) 중단
+function Wait($e) {
+    for ($n = 0; $n -lt 600; $n++) {
+        if (-not [IO.Directory]::Exists($d)) { throw 'tmcp 종료됨' }
+        try { $c = [IO.File]::ReadAllText("$d\$t.$e"); $i = $c.IndexOf('*'); if ($i -ge 0) { return $c.Substring(0, $i).Trim() } } catch {}
+        Start-Sleep -Milliseconds 100
+    }
+    throw "$e 대기 시간 초과"
+}
+
+# ~ 확장 + 절대 경로화 (상대 경로는 pane 셸의 현재 디렉토리 기준)
+function Full($p) {
+    if ($p -eq '~') { return $env:USERPROFILE }
+    if ($p -match '^~[\\/]') { $p = $env:USERPROFILE + '\' + $p.Substring(2) }
+    [IO.Path]::GetFullPath($p)
+}
+function Q($p) { '"' + ($p -replace '\\', '/') + '"' }
+function Rnd { -join ((48..57) + (97..122) | Get-Random -Count 6 | ForEach-Object { [char]$_ }) }
+
+# tar.exe 실행: 표준 입출력은 ssh 채널 그대로 상속
+function Tar($a) {
+    $i = New-Object Diagnostics.ProcessStartInfo "$env:SystemRoot\System32\tar.exe", $a
+    $i.UseShellExecute = $false
+    $p = [Diagnostics.Process]::Start($i); $p.WaitForExit(); $p.ExitCode
+}
+$x = '-x -m --no-same-owner --no-same-permissions -f - -C '
+
+# 보내는 쪽: 원본 종류(F, D:, 실패 X) 기록 → 묶어서 채널로 (디렉토리는 내용만, 파일은 링크 따라감)
+function Src {
+    $f = Full $sp
+    if ([IO.Directory]::Exists($f)) { $a = '-c -f - -C ' + (Q $f) + ' .'; $script:k = 'D:' }
+    elseif ([IO.File]::Exists($f)) { $a = '-c -h -f - -C ' + (Q ([IO.Path]::GetDirectoryName($f))) + ' ' + (Q ('./' + [IO.Path]::GetFileName($f))); $script:k = 'F' }
+    else { Er "${sp}: 없거나 읽을 수 없음"; return 1 }
+    St $script:k
+    Tar $a
+}
+
+# 받는 쪽: cp -r 규칙으로 최종 경로(f) 결정 → 풀기
+#   파일은 같은 디렉토리 임시 위치에 푼 뒤 새 파일이면 이동, 기존 파일이면 내용만 교체
+function Dst {
+    $raw = if ($dd) { $dd } else { '.' }
+    $p0 = Full $raw
+    if ([IO.Directory]::Exists($p0)) { $p = $p0; $f = [IO.Path]::Combine($p0, $sb) }
+    else {
+        if ($k -eq 'F' -and $raw -match '[\\/]$') { Er "${raw}: 디렉토리가 아님"; return 1 }
+        $f = $p0.TrimEnd('\', '/'); $p = [IO.Path]::GetDirectoryName($f)
+        if (-not [IO.Directory]::Exists($p)) { Er "${p}: 디렉토리 없음"; return 1 }
+    }
+    if ($k -eq 'F') {
+        if ([IO.Directory]::Exists($f)) { Er "${f}: 디렉토리를 파일로 덮어쓸 수 없음"; return 1 }
+        do { $tmp = [IO.Path]::Combine($p, '.tmcp.' + (Rnd)) } while (Test-Path -LiteralPath $tmp)
+        [void][IO.Directory]::CreateDirectory($tmp)
+        $y = [IO.Path]::Combine($tmp, $sb)
+        try {
+            $c = Tar ($x + (Q $tmp))
+            if ($c -eq 0) {
+                if ([IO.File]::Exists($f)) {
+                    $i = [IO.File]::OpenRead($y); $o = [IO.File]::Open($f, 'Truncate', 'Write')
+                    try { $i.CopyTo($o) } finally { $o.Close(); $i.Close() }
+                } else { [IO.File]::Move($y, $f) }
+            }
+            $c
+        } finally {
+            if ([IO.File]::Exists($y)) { [IO.File]::Delete($y) }
+            [IO.Directory]::Delete($tmp)
+        }
+    } else {
+        if ([IO.File]::Exists($f)) { Er "${f}: 파일을 디렉토리로 덮어쓸 수 없음"; return 1 }
+        [void][IO.Directory]::CreateDirectory($f)
+        Tar ($x + (Q $f))
+    }
+}
+
+try {
+    if ($role -eq 'dst') { $k = Wait 'go' }
+    if ($nc) { [Environment]::CurrentDirectory = Wait 'cwd' }
+    $started = $true; St 'S'
+    if ($role -eq 'src') { $r = Src } else { $r = Dst }
+} catch {
+    try { Er $_.Exception.Message } catch {}
+}
+try {
+    if (-not $started) { St 'S' }
+    if ($role -eq 'src' -and -not $k) { St 'X' }
+    St $r
+} catch {}
+exit $r
+EOF
+}
+
+# 임시 디렉토리(%TEMP%\<이름>)와 실행 스크립트를 tar.exe로 풀어서 생성 (기본 셸 무관)
+win_setup() {    # $1 src|dst, $2 디렉토리 이름, $3 pane 현재 디렉토리 필요 여부
+    local lt rc
+    lt=$(mktemp -d "${TMPDIR:-/tmp}/tmcp-up.XXXXXX") || return 1
+    mkdir "$lt/$2" && win_script "$1" "$3" >"$lt/$2/$TOKEN.ps1" &&
+        COPYFILE_DISABLE=1 tar -cf - -C "$lt" "$2" | "${1}1" "$(wtar "$1") -x -f - -C \"$(wtemp "$1")\""
+    rc=$?
+    rm -f "$lt/$2/$TOKEN.ps1"; rmdir "$lt/$2" "$lt" 2>/dev/null
+    return $rc
+}
+
+# 중계 채널에서 실행 스크립트 실행
+win_run() { printf 'powershell -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "%s\\%s.ps1"' "$(wdir "$1")" "$TOKEN"; }
+
+# pane 셸의 현재 디렉토리를 임시 파일에 기록 (cmd·PowerShell 공통, $ 없이 작성)
+send_cwd() {    # $1 src|dst, $2 pane_id, $3 설명
+    local n=$SD
+    [ "$1" = dst ] && n=$DD
+    tmux send-keys -t "$2" -l " powershell -NoProfile -NonInteractive -Command \"[IO.File]::WriteAllText([Environment]::GetEnvironmentVariable('TEMP')+'\\$n\\$TOKEN.cwd',(Get-Location).Path+'*')\"" &&
+        tmux send-keys -t "$2" Enter || die "명령 입력 실패: $3"
+}
+
+# 임시 파일 정리
+cleanup_side() {    # $1 src|dst
+    if [ "$(os_of "$1")" = wps ]; then
+        "$1" "Remove-Item \"$(wdir "$1")\\$TOKEN.*\"; Remove-Item \"$(wdir "$1")\"" </dev/null
+    elif is_win "$1"; then
+        "$1" "del /q \"$(wdir "$1")\\$TOKEN.*\" & rmdir \"$(wdir "$1")\"" </dev/null
+    elif [ "$1" = src ]; then
+        printf %s "$TOKEN" | src "$(cleanup_cmd "$SD")"
+    else
+        printf %s "$TOKEN" | dst "$(cleanup_cmd "$DD")"
+    fi >/dev/null 2>&1
+}
+
+# 현재 pane 스크립트: 키 입력 대신 tmcp 자식으로 실행 (stderr는 에러 파일로 모아 report가 한 번만 출력)
+run_self() {    # $1 스크립트, $2 에러 파일
+    sh -c "$1" </dev/null >/dev/null 2>>"$2" &
+}
+
+# 중계 양 끝: POSIX는 토큰 + FIFO, Windows는 실행 스크립트가 채널 stdin/stdout 직접 사용
+src_stream() {
+    if is_win src; then src "$(win_run src)" </dev/null
+    else printf %s "$TOKEN" | src "$TK; exec cat <$SD/\"\$t.f\""; fi
+}
+dst_stream() {
+    if is_win dst; then dst1 "$(win_run dst)"
+    else { printf %s "$TOKEN"; cat; } | dst "$TK; exec cat >$DD/\"\$t.f\""; fi
+}
 
 # 실패 원인 출력: pane 셸이 남긴 에러 + 화면 확인 안내
 report() {    # $1 src|dst, $2 종료 코드, $3 설명
@@ -229,84 +492,141 @@ report() {    # $1 src|dst, $2 종료 코드, $3 설명
     msg=$(read_tmp "$1" e)
     if [ -n "$msg" ]; then
         printf '%s\n' "$msg" >&2
+    elif is_win "$1"; then
+        echo "tmcp: $([ "$1" = src ] && echo 보내는 || echo 받는) 쪽 실패 (종료 코드 ${2:-없음}) → 위 tar 출력 확인 ($3)" >&2
     else
         echo "tmcp: $([ "$1" = src ] && echo 보내는 || echo 받는) 쪽 실패 (종료 코드 ${2:-없음}) → $3 화면에서 에러 확인" >&2
     fi
 }
 
+# 프로세스 트리 종료 (중계의 ssh는 파이프라인 서브셸의 손자라 pkill -P로는 안 닿음)
+kill_tree() { local c; for c in $(pgrep -P "$1"); do kill_tree "$c"; done; kill "$1" 2>/dev/null; }
+
 cleanup() {
-    trap - EXIT INT TERM
+    local p
+    trap - EXIT INT TERM HUP
     exec 2>/dev/null    # 중계 프로세스 종료 시 bash 잡 알림 숨김
-    if [ -n "$PIPE" ] && kill -0 "$PIPE" 2>/dev/null; then pkill -P "$PIPE" 2>/dev/null; kill "$PIPE" 2>/dev/null; fi
-    [ -n "$SD" ] && printf %s "$TOKEN" | src "$(cleanup_cmd "$SD")" >/dev/null 2>&1
-    [ -n "$DD" ] && printf %s "$TOKEN" | dst "$(cleanup_cmd "$DD")" >/dev/null 2>&1
+    [ -n "$WATCH" ] && kill "$WATCH" 2>/dev/null    # 정상 경로에서는 감시 프로세스 먼저 종료
+    # 중계 + 현재 pane 스크립트 (감시 프로세스에서는 jobs가 비어 있어 PIPE만 대상)
+    for p in $PIPE $(jobs -p); do kill -0 "$p" 2>/dev/null && kill_tree "$p"; done
+    [ -n "$SD" ] && cleanup_side src
+    [ -n "$DD" ] && cleanup_side dst
     [ -n "$PIPE" ] && wait "$PIPE" 2>/dev/null
+}
+
+# 감시 프로세스: tmcp가 정리 없이 죽으면(SIGKILL, 프로세스 그룹·트리 종료 등) 대신 정리
+#   별도 프로세스 그룹(set -m) + 부모 분리(명령 치환 안에서 백그라운드 실행)로 tmcp와 함께 종료되지 않음
+watchdog() {    # $1 tmcp pid
+    trap '' HUP INT
+    while kill -0 "$1" 2>/dev/null; do sleep 1; done
+    cleanup
 }
 
 # ===== 인자 처리 =====
 if [ $# -ne 2 ]; then
-    echo 'usage: tmcp <pane>:<경로> <pane>[:<경로>]   (예: tmcp 2.3:/opt/a.tgz 1.2, tmcp .2:a.tgz .3:/opt/b.tgz)' >&2
+    echo 'usage: tmcp <pane>:<경로>|<로컬 경로> <pane>[:<경로>]|<로컬 경로>' >&2
+    echo '  (예: tmcp 2.3:/opt/a.tgz 1.2, tmcp .2:a.tgz .3:/opt/b.tgz, tmcp .2:/var/log/a.log ./, tmcp ./a.jar .2:/opt/app/)' >&2
     exit 2
 fi
 case $TMPBASE in /*) ;; *) die "TMCP_TMPDIR는 절대 경로여야 함: $TMPBASE" ;; esac
 case $TMPBASE in *[!A-Za-z0-9/._-]*) die "TMCP_TMPDIR에 특수문자 불가: $TMPBASE" ;; esac
+tmux list-sessions >/dev/null 2>&1 || die "tmux 서버 접근 불가 (TMUX 환경 변수·소켓 확인, 에이전트 샌드박스면 tmux 소켓·ssh 접근 권한 필요)"
+
+# 에이전트가 안 닫히는 stdin을 넘겨도 멈추지 않게 (ssh 비밀번호·호스트 키 확인은 /dev/tty 사용)
+exec </dev/null
+INTERACTIVE=""; interactive && INTERACTIVE=1
+ME=$(self_pane)
 
 # pane별 마스터 경로에 쓰는 tmux 서버 이름 (tmux 설정: set-environment -gF TMUX_SRV '#{b:socket_path}')
 SRV=$(tmux show-environment -g TMUX_SRV 2>/dev/null)
 case $SRV in TMUX_SRV=*) SRV=${SRV#TMUX_SRV=} ;; *) SRV="" ;; esac
 
-split "$1"; SRC_ID=$(pane_id_of "$SP" "${TMUX_PANE:-}") || exit 1; SRC=${SPATH%/}
-split "$2"; DST_ID=$(pane_id_of "$SP" "${TMUX_PANE:-}") || exit 1; DDIR=$SPATH
+# 양 끝: 로컬 경로이거나 자기 pane 번호면 현재 pane
+SRC_ID="" DST_ID=""
+parse_ep "$1"; SRC_SELF=$EP_SELF; SPATH=$EP_PATH
+if [ -z "$SRC_SELF" ]; then SRC_ID=$(pane_id_of "$EP_SPEC" "$ME") || exit 1; [ "$SRC_ID" = "$ME" ] && SRC_SELF=1; fi
+SRC=${SPATH%/}; SRC_RAW=$SPATH
+parse_ep "$2"; DST_SELF=$EP_SELF; DDIR=$EP_PATH
+if [ -z "$DST_SELF" ]; then DST_ID=$(pane_id_of "$EP_SPEC" "$ME") || exit 1; [ "$DST_ID" = "$ME" ] && DST_SELF=1; fi
 [ -n "$SRC" ] || die "보낼 경로 없음 (예: 2.3:/opt/a.tgz)"
-[ "$SRC_ID" != "$DST_ID" ] || die "보내는 pane과 받는 pane이 같음"
-case ${TMUX_PANE:-} in "$SRC_ID"|"$DST_ID") die "tmcp를 실행한 pane 자신은 대상으로 지정 불가" ;; esac
+if [ -n "$SRC_SELF" ] && [ -n "$DST_SELF" ]; then die "보내는 쪽과 받는 쪽이 모두 현재 pane (로컬끼리는 cp 사용)"; fi
+if [ -z "$SRC_SELF$DST_SELF" ] && [ "$SRC_ID" = "$DST_ID" ]; then die "보내는 pane과 받는 pane이 같음"; fi
 
+if [ -n "$SRC_SELF" ]; then resolve_self; else resolve "$SRC_ID"; fi
+SRC_RUN=("${RUN[@]}"); SRC_RUN1=("${RUN1[@]}"); SRC_DESC=$DESC; SRC_LOCAL=$LOCAL; SRC_OS=$OS
+[ -n "$SRC_SELF" ] || check_pane "$SRC_ID" "$SRC_DESC"
+if [ -n "$DST_SELF" ]; then resolve_self; else resolve "$DST_ID"; fi
+DST_RUN=("${RUN[@]}"); DST_RUN1=("${RUN1[@]}"); DST_DESC=$DESC; DST_LOCAL=$LOCAL; DST_OS=$OS
+[ -n "$DST_SELF" ] || check_pane "$DST_ID" "$DST_DESC"
+
+# Windows 경로: \ → /, /C:/ → C:/ 정규화 (이름 계산용, 드라이브 루트는 불가)
+if is_win src; then
+    SRC=$(win_path "${SRC_RAW//\\//}"); SRC=${SRC%/}
+    case $SRC in ''|[A-Za-z]:) die "보낼 경로 없음 (드라이브 루트 불가): $SRC_RAW" ;; esac
+fi
+if is_win dst; then DDIR=$(win_path "$DDIR"); fi
 case $SRC in
     */*) sdir=${SRC%/*}; sbase=${SRC##*/}; [ -n "$sdir" ] || sdir=/ ;;
     *)   sdir=.; sbase=$SRC ;;
 esac
-
-resolve "$SRC_ID"; SRC_RUN=("${RUN[@]}"); SRC_DESC=$DESC; SRC_LOCAL=$LOCAL; check_pane "$SRC_ID" "$SRC_DESC"
-resolve "$DST_ID"; DST_RUN=("${RUN[@]}"); DST_DESC=$DESC; check_pane "$DST_ID" "$DST_DESC"
+SRC_NC="" DST_NC=""
+if is_win src && win_rel "$SRC"; then SRC_NC=1; fi
+if is_win dst && win_rel "$DDIR"; then DST_NC=1; fi
 
 TOKEN=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c 16)
 [ ${#TOKEN} -eq 16 ] || die "토큰 생성 실패"
 
-# ===== 준비: 양쪽 임시 FIFO =====
+# ===== 준비: 양쪽 임시 FIFO (Windows는 임시 디렉토리 + 실행 스크립트) =====
 SD="" DD="" PIPE=""
 trap cleanup EXIT
-trap 'exit 130' INT TERM
-SD=$(printf %s "$TOKEN" | src "$(setup_cmd 622)") && valid_dir "$SD" || { SD=""; die "임시 FIFO 생성 실패: $SRC_DESC"; }
-DD=$(printf %s "$TOKEN" | dst "$(setup_cmd 644)") && valid_dir "$DD" || { DD=""; die "임시 FIFO 생성 실패: $DST_DESC"; }
+trap 'exit 130' INT TERM HUP
+if is_win src; then
+    SD=tmcp.$(LC_ALL=C tr -dc 'a-z0-9' </dev/urandom 2>/dev/null | head -c 6)
+    win_setup src "$SD" "$SRC_NC" || die "임시 디렉토리 준비 실패: $SRC_DESC$(auth_hint "$SRC_LOCAL")"
+else
+    SD=$(printf %s "$TOKEN" | src "$(setup_cmd 622)") && valid_dir "$SD" || { SD=""; die "임시 FIFO 생성 실패: $SRC_DESC$(auth_hint "$SRC_LOCAL")"; }
+fi
+if is_win dst; then
+    DD=tmcp.$(LC_ALL=C tr -dc 'a-z0-9' </dev/urandom 2>/dev/null | head -c 6)
+    win_setup dst "$DD" "$DST_NC" || die "임시 디렉토리 준비 실패: $DST_DESC$(auth_hint "$DST_LOCAL")"
+else
+    DD=$(printf %s "$TOKEN" | dst "$(setup_cmd 644)") && valid_dir "$DD" || { DD=""; die "임시 FIFO 생성 실패: $DST_DESC$(auth_hint "$DST_LOCAL")"; }
+fi
 
 printf '%s:%s\n  -> %s:%s\n' "$SRC_DESC" "$SRC" "$DST_DESC" "${DDIR:-(셸 현재 디렉토리)}" >&2
 
-# ===== 중계 시작: 보내는 쪽 FIFO → 로컬 → 받는 쪽 FIFO =====
+# ===== 중계 시작: 보내는 쪽 → 로컬 → 받는 쪽 =====
 (
-    printf %s "$TOKEN" | src "$TK; exec cat <$SD/\"\$t.f\"" |
-        { printf %s "$TOKEN"; meter; } |
-        dst "$TK; exec cat >$DD/\"\$t.f\""
+    src_stream | meter | dst_stream
 ) &
 PIPE=$!
+WATCH=$(set -m; watchdog $$ </dev/null >/dev/null 2>&1 & echo $!)
 
 # ===== pane 셸이 실행할 스크립트 (pane에는 " sh <스크립트"만 입력) =====
 # 입력 줄을 짧게 유지 (줄 편집 없는 셸의 입력 줄 길이 한도 회피), pane 셸 종류와 무관하게 sh로 실행
 # 리다이렉트는 안쪽 서브셸로 격리 (리다이렉트 실패로 셸이 빠져나가도 종료 코드 기록 보장)
 # 에러는 pane 화면과 에러 파일에 같이 기록 (tmcp 실행 화면에 표시)
+# 현재 pane은 tmcp가 직접 실행 (stderr가 이미 에러 파일이라 tee 없이 기록)
 
 # 보내는 쪽: 원본 확인 → 종류(F, D:<권한>, 실패 X) 기록 → 묶어서 FIFO로
 #   디렉토리: 내용만 묶음 (받는 쪽이 대상 디렉토리 이름·권한 결정) / 파일: 링크 따라감(-h)
 envp=""
 if [ -n "$SRC_LOCAL" ]; then envp="COPYFILE_DISABLE=1 "; fi    # macOS tar의 ._ 메타파일 방지
+# 받는 쪽이 Windows면 GNU tar는 pax 포맷 (기본 gnu 포맷의 비ASCII 이름을 bsdtar가 못 읽음)
+fmt="o=; "
+if is_win dst; then fmt="o=; tar --version 2>/dev/null | grep 'GNU tar' >/dev/null && o=--format=posix; "; fi
 S_ST=$SD/$TOKEN.st; S_E=$SD/$TOKEN.e; S_F=$SD/$TOKEN.f
-scmd="(echo S >>$S_ST; s=$(word "$SRC"); if [ -d \"\$s\" ] && [ -r \"\$s\" ] && [ -x \"\$s\" ]; then m=\$( (stat -L -c %a \"\$s\" || stat -L -f %Lp \"\$s\") 2>/dev/null); echo \"D:\$m\" >>$S_ST; ({ ${envp}tar -c -f - -C \"\$s\" .; } >$S_F); elif [ -f \"\$s\" ] && [ -r \"\$s\" ]; then echo F >>$S_ST; ({ ${envp}tar -c -h -f - -C $(word "$sdir") $(q "./$sbase"); } >$S_F); else echo \"tmcp: \$s: 없거나 읽을 수 없음\" | tee -a $S_E >&2; echo X >>$S_ST; (exit 1); fi; echo \$? >>$S_ST)"
+serr="| tee -a $S_E >&2"; [ -z "$SRC_SELF" ] || serr=">&2"
+scmd="(echo S >>$S_ST; ${fmt}s=$(word "$SRC"); if [ -d \"\$s\" ] && [ -r \"\$s\" ] && [ -x \"\$s\" ]; then m=\$( (stat -L -c %a \"\$s\" || stat -L -f %Lp \"\$s\") 2>/dev/null); echo \"D:\$m\" >>$S_ST; ({ ${envp}tar \$o -c -f - -C \"\$s\" .; } >$S_F); elif [ -f \"\$s\" ] && [ -r \"\$s\" ]; then echo F >>$S_ST; ({ ${envp}tar \$o -c -h -f - -C $(word "$sdir") $(q "./$sbase"); } >$S_F); else echo \"tmcp: \$s: 없거나 읽을 수 없음\" $serr; echo X >>$S_ST; (exit 1); fi; echo \$? >>$S_ST)"
 
 # 받는 쪽: cp -r 규칙으로 최종 경로(f) 결정 → FIFO에서 풀기
 #   기존 디렉토리면 그 안에, 아니면 그 이름으로 / 새 파일은 같은 디렉토리 임시 위치에 푼 뒤 mv
 #   새 디렉토리 권한은 원본 & umask, 기존 디렉토리 권한은 유지 (GNU tar는 --no-overwrite-dir)
+#   현재 pane이면 최종 경로를 .p에 기록 (완료 메시지에 표시)
 dst_cmd() {    # $1 원본 종류 F|D, $2 원본 디렉토리 권한(8진수, 없으면 umask 기본)
     local D_ST=$DD/$TOKEN.st D_E=$DD/$TOKEN.e D_F=$DD/$TOKEN.f bq slash conflict extract
-    local x="tar -x -m --no-same-owner --no-same-permissions -f -"
+    local x="tar -x -m --no-same-owner --no-same-permissions -f -" derr="| tee -a $D_E >&2" rec=""
+    if [ -n "$DST_SELF" ]; then derr=">&2"; rec="printf '%s\\n' \"\$f\" >$DD/$TOKEN.p; "; fi
     bq=$(q "$sbase")
     if [ "$1" = F ]; then
         slash='case $d in */) e "$d: 디렉토리가 아님" ;; esac; '
@@ -319,12 +639,19 @@ dst_cmd() {    # $1 원본 종류 F|D, $2 원본 디렉토리 권한(8진수, �
         [ -n "$2" ] && mk="mkdir -m \"\$(printf %o \$((0$2 & ~0\$(umask))))\" \"\$f\""
         extract="exec <$D_F; o=; tar --version 2>/dev/null | grep 'GNU tar' >/dev/null && o=--no-overwrite-dir; [ -d \"\$f\" ] || $mk || exit 1; $x \$o -C \"\$f\""
     fi
-    echo "(echo S >>$D_ST; (e() { echo \"tmcp: \$*\" | tee -a $D_E >&2; exit 1; }; d=$(word "${DDIR:-.}"); if [ -d \"\$d\" ]; then p=\$d; f=\${d%/}/$bq; else ${slash}f=\${d%/}; p=\$(dirname -- \"\$f\"); [ -d \"\$p\" ] || e \"\$p: 디렉토리 없음\"; fi; ${conflict}${extract}); echo \$? >>$D_ST)"
+    echo "(echo S >>$D_ST; (e() { echo \"tmcp: \$*\" $derr; exit 1; }; d=$(word "${DDIR:-.}"); if [ -d \"\$d\" ]; then p=\$d; f=\${d%/}/$bq; else ${slash}f=\${d%/}; p=\$(dirname -- \"\$f\"); [ -d \"\$p\" ] || e \"\$p: 디렉토리 없음\"; fi; ${conflict}${rec}${extract}); echo \$? >>$D_ST)"
 }
 
 # 앞 공백: 히스토리 제외 설정 시 기록 안 남음
-put_script src "$SD" "$scmd" || die "스크립트 저장 실패: $SRC_DESC"
-tmux send-keys -t "$SRC_ID" -l " sh <$SD/$TOKEN.s" && tmux send-keys -t "$SRC_ID" Enter || die "명령 입력 실패: $SRC_DESC"
+# Windows는 중계 채널이 이미 실행 중, 상대 경로일 때만 pane에 현재 디렉토리 확인 명령 입력
+if [ -n "$SRC_SELF" ]; then
+    run_self "$scmd" "$S_E"
+elif is_win src; then
+    [ -z "$SRC_NC" ] || send_cwd src "$SRC_ID" "$SRC_DESC"
+else
+    put_script src "$SD" "$scmd" || die "스크립트 저장 실패: $SRC_DESC"
+    tmux send-keys -t "$SRC_ID" -l " sh <$SD/$TOKEN.s" && tmux send-keys -t "$SRC_ID" Enter || die "명령 입력 실패: $SRC_DESC"
+fi
 echo "전송 중..." >&2
 
 # ===== 보내는 쪽 시작·원본 종류 확인 후 받는 쪽 명령 입력 =====
@@ -343,8 +670,16 @@ smode=""
 case $stype in D:*) smode=${stype#D:}; stype=D ;; esac
 case $smode in *[!0-7]*) smode="" ;; esac    # 8진수만 허용
 
-put_script dst "$DD" "$(dst_cmd "$stype" "$smode")" || die "스크립트 저장 실패: $DST_DESC"
-tmux send-keys -t "$DST_ID" -l " sh <$DD/$TOKEN.s" && tmux send-keys -t "$DST_ID" Enter || die "명령 입력 실패: $DST_DESC"
+if [ -n "$DST_SELF" ]; then
+    run_self "$(dst_cmd "$stype" "$smode")" "$DD/$TOKEN.e"
+elif is_win dst; then
+    # 대기 중인 실행 스크립트에 원본 종류 전달 (cmd·PowerShell 공통 문법)
+    dst "echo $stype*>\"$(wdir dst)\\$TOKEN.go\"" </dev/null >/dev/null 2>&1 || die "명령 입력 실패: $DST_DESC"
+    [ -z "$DST_NC" ] || send_cwd dst "$DST_ID" "$DST_DESC"
+else
+    put_script dst "$DD" "$(dst_cmd "$stype" "$smode")" || die "스크립트 저장 실패: $DST_DESC"
+    tmux send-keys -t "$DST_ID" -l " sh <$DD/$TOKEN.s" && tmux send-keys -t "$DST_ID" Enter || die "명령 입력 실패: $DST_DESC"
+fi
 
 # ===== 완료 대기: 양쪽 상태 파일 감시 =====
 SECONDS=0
@@ -366,4 +701,10 @@ fi
 # 받는 쪽 실패가 원인이면 보내는 쪽은 끊긴 것뿐이라 받는 쪽만 보고
 if [ "$rd" != 0 ]; then report dst "$rd" "$DST_DESC"; exit 1; fi
 if [ "$rs" != 0 ]; then report src "$rs" "$SRC_DESC"; exit 1; fi
-echo "완료 (${SECONDS}초)" >&2
+# 현재 pane이 받는 쪽이면 저장된 경로 표시 (cp -r 규칙상 위치가 헷갈리기 쉬움)
+dpath=""
+if [ -n "$DST_SELF" ]; then
+    dpath=$(cat "$DD/$TOKEN.p" 2>/dev/null)
+    case $dpath in '' | /*) ;; *) dpath=$PWD/${dpath#./} ;; esac
+fi
+echo "완료 (${SECONDS}초)${dpath:+ → $dpath}" >&2

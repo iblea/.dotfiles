@@ -10,3 +10,5 @@ doskey clear=cls
 doskey cc=cls
 doskey vi=vim.exe
 doskey home=cd /d "%USERPROFILE%"
+doskey abs=for %%I in ($*) do @echo %%~fI
+
