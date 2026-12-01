@@ -22,6 +22,7 @@
 #     끝의 h/j/k/l : 대상 pane의 왼쪽/아래/위/오른쪽 (생략 시 아래)
 #     번호 생략(.j / W.l 등) : window 전체 기준 가장자리 (방향 필수)
 #     점 없는 입력(N)은 window 번호와 혼동되므로 거부
+#   pane-slot.sh renumber <pane-id>          # 해당 window 번호를 레이아웃 순서(pane_index)로 재정렬 (일회성)
 
 sync_slots() {
     local base
@@ -149,12 +150,27 @@ move_target() {
     "$(dirname "$0")/pane-fold.sh" join "$src" "$dst" "$dir" "$full"
 }
 
+renumber_slots() {
+    # pane_index(레이아웃 트리 순서, pane-base-index부터 빈틈 없음)를 그대로 고정 번호로 덮어씀
+    # (sync hook이 중복 번호 중간 상태를 보지 않도록 한 번의 명령 목록으로 처리)
+    # 완료 후 바뀐 번호(기존->새 번호)를 success 메시지로 알림
+    local id idx win old args=() changes=()
+    while read -r id idx win old; do
+        [ "$old" != "$idx" ] && changes+=("$old->$idx")
+        [ ${#args[@]} -gt 0 ] && args+=(\;)
+        args+=(set-option -p -t "$id" @pane_slot "$idx" \; set-option -p -t "$id" @pane_slot_win "$win")
+    done < <(tmux list-panes -t "$1" -F '#{pane_id} #{pane_index} #{window_id} #{@pane_slot}' 2>/dev/null)
+    [ ${#args[@]} -eq 0 ] && return
+    tmux "${args[@]}" \; display-message -d 2000 "success! ${changes[*]:-(already sorted)}"
+}
+
 case "$1" in
     sync) sync_slots ;;
     swap) swap_target "$2" "$3" ;;
     move) move_target "$2" "$3" ;;
+    renumber) renumber_slots "$2" ;;
     *)
-        echo "Usage: pane-slot.sh sync | swap <src-pane-id> <slot> | move <src-pane-id> <slot>" >&2
+        echo "Usage: pane-slot.sh sync | swap <src-pane-id> <slot> | move <src-pane-id> <slot> | renumber <pane-id>" >&2
         exit 1
         ;;
 esac
