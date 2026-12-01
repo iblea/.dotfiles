@@ -77,6 +77,9 @@ if [ $# -ge 1 ]; then
         elif [[ "${opt}" = "ws" ]] || [[ "${opt}" = "-ws" ]]; then
             WEBSOCKET_SRV=1
             set -- "${@:1:i-1}" "${@:i+1}"
+        elif [[ "${opt}" = "cc" ]] || [[ "${opt}" = "-cc" ]]; then
+            clear;clear
+            set -- "${@:1:i-1}" "${@:i+1}"
         fi
     done
 fi
