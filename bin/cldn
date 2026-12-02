@@ -23,7 +23,6 @@ WORKING_DIR="$HOME/.claude-work"
 export SSLKEYLOGFILE=""
 export AIAGENTCODE="Claude Code"
 export CLAUDE_CODE_TMPDIR="$HOME/.claude/editor"
-export CLAUDE_CONFIG_DIR="$WORKING_DIR"
 
 if [ -z "$(command -v tmux)" ]; then
     cld "$@"
@@ -80,6 +79,9 @@ if [ $# -ge 1 ]; then
             NON_INTERACTIVE=1
         elif [[ "${opt}" = "ws" ]] || [[ "${opt}" = "-ws" ]]; then
             WEBSOCKET_SRV=1
+            set -- "${@:1:i-1}" "${@:i+1}"
+        elif [[ "${opt}" = "cc" ]] || [[ "${opt}" = "-cc" ]]; then
+            clear;clear
             set -- "${@:1:i-1}" "${@:i+1}"
         fi
     done
@@ -169,6 +171,7 @@ fi
 # 고유한 세션 이름 생성 (타임스탬프 + 프로세스 ID)
 SESSION_NAME="claude_$(date +%s)_$$"
 TMUX_CONF="$HOME/.dotfiles/tmux/tmux.aiagent.conf"
+export CLAUDE_CONFIG_DIR="$WORKING_DIR"
 
 # # PROXY
 # export HTTP_PROXY=http://localhost:8090
