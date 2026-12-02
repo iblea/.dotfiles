@@ -28,15 +28,27 @@ if [ -f "$HOME/.config/zsh_tick_monitoring/url" ]; then
 	export ZSH_TICK_MONITORING_URL="$(cat $HOME/.config/zsh_tick_monitoring/url)"
 fi
 
+# 기존 항목 제거 후 PATH 맨 앞에 재배치 (sh/bash/zsh 공용, POSIX 파라미터 확장만 사용)
+# (/etc/zprofile의 path_helper가 상속 PATH를 /usr/bin 뒤로 밀어낸 경우 복구용)
+__envpath_prepend() {
+	__envpath_new="$1"
+	__envpath_rest="$PATH:"
+	while [ -n "$__envpath_rest" ]; do
+		__envpath_item="${__envpath_rest%%:*}"
+		__envpath_rest="${__envpath_rest#*:}"
+		if [ -n "$__envpath_item" ] && [ "$__envpath_item" != "$1" ]; then
+			__envpath_new="$__envpath_new:$__envpath_item"
+		fi
+	done
+	export PATH="$__envpath_new"
+	unset __envpath_new __envpath_rest __envpath_item
+}
+
 if [[ "$(uname -s)" = "Darwin" ]]; then
 
 	if [ -d /opt/homebrew ]; then
-		if ! grep -q "/opt/homebrew/bin" <<< "$PATH"; then
-			export PATH=/opt/homebrew/bin:$PATH
-		fi
-		if ! grep -q "/opt/homebrew/sbin" <<< "$PATH"; then
-			export PATH=/opt/homebrew/sbin:$PATH
-		fi
+		__envpath_prepend /opt/homebrew/bin
+		__envpath_prepend /opt/homebrew/sbin
 	fi
 
 	if [ -n "$(locale -a 2>/dev/null | grep 'ko_KR.UTF-8')" ]; then
@@ -83,9 +95,11 @@ if [ -n "$(command -v java)" ]; then
 		if [[ "$(uname -s)" = "Darwin" ]]; then
 			if [[ "$JAVA_VERSION" = "1.8" ]]; then
 				export JAVA_HOME="$(/usr/libexec/java_home -v${JAVA_VERSION})"
-				export PATH="${JAVA_HOME}/bin:$PATH"
+				__envpath_prepend "${JAVA_HOME}/bin"
 			else
-				export PATH="/opt/homebrew/opt/openjdk@${JAVA_VERSION}/bin:$PATH"
+				if [ -d /opt/homebrew ]; then
+					__envpath_prepend "/opt/homebrew/opt/openjdk@${JAVA_VERSION}/bin"
+				fi
 				if [ -z "$JAVA_HOME" ]; then
 					export JAVA_HOME="$(/usr/libexec/java_home -v${JAVA_VERSION})"
 					# export JAVA_HOME="/opt/homebrew/opt/openjdk@21"
@@ -148,12 +162,11 @@ homebrew_bin_list=(
 	"unzip"
 	"llvm"
 	"ruby@3.2"
+	"python@3.14/libexec" # python3, pip3, python, pip (버전 없는 이름) 3.14 고정
 )
 
 for homebrew_bin in ${homebrew_bin_list[@]}; do
-	if ! grep -q "/opt/homebrew/opt/$homebrew_bin/bin" <<< "$PATH"; then
-		export PATH="/opt/homebrew/opt/$homebrew_bin/bin:$PATH"
-	fi
+	__envpath_prepend "/opt/homebrew/opt/$homebrew_bin/bin"
 done
 
 if [ -n "$(command -v unzip)" ]; then
@@ -196,6 +209,7 @@ fi
 
 unset openssl_brew_version
 unset gnubin_list
+unset -f __envpath_prepend
 
 
 # link homebrew
