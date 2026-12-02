@@ -249,7 +249,7 @@ The following is an explanation of the user-defined command.
 | Other | `;tim` | Open file in tim | - |
 | Other | `;ssh [host/destination] [command]` | Connect SSH and execute command | - |
 | Other | `;web` / `;browser` `[browser/MCP name]` | Allow using a real browser or browser-controlling MCP | - |
-| Other | `;show` / `;rmd` `[start/stop] [file]` | Start / stop a markdown browser preview server (`mdview.sh`) | - |
+| Other | `;show` / `;rmd` `[start/restart/stop] [file]` | Start / restart / stop a markdown browser preview server (`mdview.sh`) | - |
 | Other | `;market [opts]` | Call skill `market` | - |
 | Other | `;trading [opts]` | Call skill `trading` | - |
 | Translate | `;kor [opts]` | Call skill `kor` (translate to Korean) | translator |
@@ -388,23 +388,34 @@ The following is an explanation of the user-defined command.
     - `;browser ego lite 이 사이트 폼 채워줘` -> Use only the ego-lite browser (`ego-browser` skill).
     - `;web playwright localhost:3000 열어서 버튼 눌러봐` -> Use only Playwright MCP.
 
-- When receiving the command **;show** or **;rmd** (Render Markdown), start or stop a browser preview server for a markdown file using `~/.dotfiles/script/mdview.sh`.
-  - The command is entered in the form `;show [start/stop] [file]` or `;rmd [start/stop] [file]`.
+- When receiving the command **;show** or **;rmd** (Render Markdown), start, restart, or stop a browser preview server for a markdown file using `~/.dotfiles/script/mdview.sh`.
+  - The command is entered in the form `;show [start/restart/stop] [file]` or `;rmd [start/restart/stop] [file]`.
   - Action
     - If no action option is given, or `start` is given: run `mdview.sh start <file.md>` and show the printed URL to the user.
+      - If this session is already rendering the file, the script does not start a new server and prints `<URL> (already running, pid N)`. Only give the user the existing URL and say it is already running. Do not restart it.
+    - If `restart` is given: run `mdview.sh restart <file.md>`. It stops the existing server for that file and starts it again on the same port, so the open browser tab only needs a reload. If no server is running for the file, it simply starts one.
     - If `stop` is given: run `mdview.sh stop [<file.md>]`.
   - Target file
     - If a file name or file path is given, use that file.
     - If no file name is given:
       - `start`: use the markdown file you most recently created or modified in this conversation. If there is none, ask the user which file to render.
+      - `restart`: restart every preview server started by this session (check them with `mdview.sh list`, then run `mdview.sh restart <file.md>` for each). If none is running, behave like `start`.
       - `stop`: stop all preview servers started by this session (`mdview.sh stop` without a file).
   - Never pass the `-o` option. Do not open the browser yourself; the user opens the printed URL. (Browser Usage Rule)
-  - Use `mdview.sh list` to check the preview servers started by this session.
+  - Use `mdview.sh list` to check the preview servers started by this session. (Columns: PID, OWNER, PORT, URL, FILE)
   - The server also stops automatically when the markdown file is deleted, or when the Claude Code session that started it exits (identified by `CLAUDE_PID`).
-  - Do not use `mdview.sh` in any other way. Run it only while handling this command, never on your own initiative.
+  - Running status in every response
+    - While a preview server started by this session is running, end EVERY response with one status line per running server, including user-defined command responses and short direct replies. Format:
+      - `[mdview] 실행 중: <URL> (<file path>)`
+    - Track the running servers from the conversation history: add on `start`/`restart`, remove on `stop`, and remove when the markdown file is deleted or moved (the server stops by itself).
+    - Do not call tools only to print the status line. If the status is uncertain (e.g., the conversation was summarized) and the current turn already uses tools, verify it with `mdview.sh list` first.
+    - Once no server is running, stop printing the status line.
+  - Do not use `mdview.sh` in any other way. Run it only while handling this command, never on your own initiative. (Exception: `mdview.sh list` for the status check above.)
   - Example
     - `;show` -> `mdview.sh start <markdown file most recently created/modified in this conversation>`
     - `;rmd docs/report.md` or `;show start docs/report.md` -> `mdview.sh start docs/report.md`
+    - `;show restart docs/report.md` or `;rmd restart docs/report.md` -> `mdview.sh restart docs/report.md`
+    - `;show restart` -> `mdview.sh restart <file>` for each server listed by `mdview.sh list`
     - `;show stop` -> `mdview.sh stop`
     - `;rmd stop docs/report.md` -> `mdview.sh stop docs/report.md`
 

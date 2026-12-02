@@ -2,7 +2,8 @@
 # mdview: live-preview.nvim을 headless nvim으로 기동하는 마크다운 브라우저 프리뷰
 #
 # 사용법
-#   mdview.sh start [-o] <file.md>     서버 기동 및 URL 출력 (-o: 브라우저 오픈)
+#   mdview.sh start [-o] <file.md>     서버 기동 및 URL 출력 (-o: 브라우저 오픈), 실행 중이면 기존 URL 출력
+#   mdview.sh restart [-o] <file.md>   기존 서버 종료 후 같은 포트로 재기동
 #   mdview.sh stop [<file.md>|--all]   서버 종료
 #   mdview.sh list [--all]             실행 중인 서버 목록 (PID OWNER PORT URL FILE)
 #
@@ -15,10 +16,11 @@ set -u
 STATE_DIR="/tmp/mdview-$(id -u)"
 PLUGIN_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/nvim/lazy/live-preview.nvim"
 PORT_BASE=5501
+PORT_START=$PORT_BASE # restart 시 기존 포트로 변경
 OWNER="${CLAUDE_PID:-}"
 
 die() { echo "mdview: $*" >&2; exit 1; }
-usage() { sed -n '4,7p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+usage() { sed -n '4,8p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 
 abspath() { (cd "$(dirname "$1")" 2>/dev/null && echo "$(pwd -P)/$(basename "$1")"); }
 
@@ -111,7 +113,7 @@ cmd_start() {
     fi
   done
 
-  local port=$PORT_BASE
+  local port=$PORT_START
   while lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; do port=$((port + 1)); done
 
   mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR"
@@ -132,6 +134,27 @@ cmd_start() {
   echo "$I_URL"
   [ $open -eq 1 ] && open_url "$I_URL"
   return 0
+}
+
+cmd_restart() {
+  local opt=""
+  [ "${1:-}" = "-o" ] && { opt="-o"; shift; }
+  [ $# -eq 1 ] || usage
+  [ -f "$1" ] || die "파일 없음: $1"
+  local file; file=$(abspath "$1")
+  local f i
+
+  # 같은 세션 + 같은 파일 서버 종료, 포트 해제 대기 (live-preview는 bind 실패를 무시하므로 필수)
+  for f in $(instances); do
+    read_info "$f"
+    [ "$I_FILE" = "$file" ] && [ "$I_OWNER" = "${OWNER:--}" ] || continue
+    kill "$I_PID" 2>/dev/null
+    for i in $(seq 30); do alive "$I_PID" || break; sleep 0.1; done
+    alive "$I_PID" && kill -9 "$I_PID" 2>/dev/null
+    rm -f "$f" "${f%.info}.log"
+    PORT_START=$I_PORT
+  done
+  cmd_start $opt "$1"
 }
 
 cmd_stop() {
@@ -165,6 +188,7 @@ cmd_list() {
 
 case "${1:-}" in
   start) shift; cmd_start "$@" ;;
+  restart) shift; cmd_restart "$@" ;;
   stop)  shift; cmd_stop "$@" ;;
   list)  shift; cmd_list "$@" ;;
   *) usage ;;
