@@ -11,6 +11,9 @@
     "CLAUDE_CODE_DEFAULT__EFFORT": "xhigh",
     "CLAUDE_CODE_EFFORT_LEVEL": ""
   },
+  "enableAllProjectMcpServers": false,
+  "enabledMcpjsonServers": [ ],
+  "disabledMcpServers": [ ],
   "permissions": {
     "allow": [
       "Bash(cd *)",
@@ -84,10 +87,6 @@
     "defaultMode": "auto"
   },
   "model": "opus",
-  "enableAllProjectMcpServers": true,
-  "enabledMcpjsonServers": [
-    "server-sequential-thinking"
-  ],
   "hooks": {
     "Stop": [
       {
@@ -193,5 +192,6 @@
   },
   "leftArrowOpensAgents": false,
   "display": "summarized",
-  "bypassPermissionsModeAccepted": true
+  "bypassPermissionsModeAccepted": true,
+  "feedbackDrafts": "off"
 }

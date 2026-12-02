@@ -58,5 +58,14 @@
       }
     }
   },
-  "disabledMcpServers": [ ]
+
+
+
+  "disabledMcpServers": [
+    "playwright",
+    "hwp-mcp",
+    "github",
+    "gitlab",
+    "automation"
+  ]
 }

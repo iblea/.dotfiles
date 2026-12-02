@@ -120,11 +120,48 @@ for (( i=1; i<=$#; i++ )); do
     fi
 done
 
+# MCP 설정 파일 최상위 disabledMcpServers 목록의 서버를 실행 시마다 disabled로 등록
+# /mcp에서 enable 시 해당 세션 동안만 유지, 다음 실행 시 다시 disabled
+# 프로젝트 키: git 루트, 없으면 실제 경로 (Claude Code 2.1.334 기준)
+mcp_default_disable() {
+    local mcp_config="$1"
+    local state_file="$2"
+    [ -n "$(command -v jq)" ] && [ -f "$state_file" ] || return 0
+
+    local project_key
+    project_key=$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)
+
+    # 목록 서버가 이미 모두 disabled면 파일 쓰기 생략
+    jq -e --arg p "$project_key" --slurpfile m "$mcp_config" \
+        '($m[0].disabledMcpServers // []) - (.projects[$p].disabledMcpServers // []) | length == 0' \
+        "$state_file" >/dev/null 2>&1 && return 0
+
+    # 목록 서버만 추가, 기존 disabled 항목 유지
+    # 항목이 없으면 Claude Code 기본 항목 필드로 생성 (일부 필드만 있는 항목 방지)
+    local tmp_file
+    tmp_file=$(mktemp "${state_file}.XXXXXX") || return 0
+    if jq --arg p "$project_key" --slurpfile m "$mcp_config" '
+        {allowedTools: [], mcpContextUris: [], mcpServers: {},
+         enabledMcpjsonServers: [], disabledMcpjsonServers: [],
+         hasTrustDialogAccepted: false,
+         hasClaudeMdExternalIncludesApproved: false,
+         hasClaudeMdExternalIncludesWarningShown: false} as $d
+        | .projects[$p] //= $d
+        | (.projects[$p].disabledMcpServers // []) as $cur
+        | .projects[$p].disabledMcpServers = $cur + (($m[0].disabledMcpServers // []) - $cur)
+        ' "$state_file" > "$tmp_file" && [ -s "$tmp_file" ]; then
+        mv "$tmp_file" "$state_file"
+    else
+        rm -f "$tmp_file"
+    fi
+}
+
 # 프로필별 MCP 설정 로드
 MCP_CONFIG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.mcp.json"
 if [ -f "$MCP_CONFIG" ]; then
     # variadic 옵션이라 뒤 인자까지 경로로 먹는 문제 방지용 = 형식
     OTHER_OPTS+=("--mcp-config=$MCP_CONFIG")
+    mcp_default_disable "$MCP_CONFIG" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.claude.json"
 fi
 
 # if ( grep -q -- "--dan" <<< "$*" ); then
