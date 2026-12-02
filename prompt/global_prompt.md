@@ -249,7 +249,7 @@ The following is an explanation of the user-defined command.
 | Other | `;tim` | Open file in tim | - |
 | Other | `;ssh [host/destination] [command]` | Connect SSH and execute command | - |
 | Other | `;web` / `;browser` `[browser/MCP name]` | Allow using a real browser or browser-controlling MCP | - |
-| Other | `;show` / `;rm` `[start/stop] [file]` | Start / stop a markdown browser preview server (`mdview.sh`) | - |
+| Other | `;show` / `;rmd` `[start/stop] [file]` | Start / stop a markdown browser preview server (`mdview.sh`) | - |
 | Other | `;market [opts]` | Call skill `market` | - |
 | Other | `;trading [opts]` | Call skill `trading` | - |
 | Translate | `;kor [opts]` | Call skill `kor` (translate to Korean) | translator |
@@ -388,8 +388,8 @@ The following is an explanation of the user-defined command.
     - `;browser ego lite 이 사이트 폼 채워줘` -> Use only the ego-lite browser (`ego-browser` skill).
     - `;web playwright localhost:3000 열어서 버튼 눌러봐` -> Use only Playwright MCP.
 
-- When receiving the command **;show** or **;rm** (Render Markdown), start or stop a browser preview server for a markdown file using `~/.dotfiles/script/mdview.sh`.
-  - The command is entered in the form `;show [start/stop] [file]` or `;rm [start/stop] [file]`.
+- When receiving the command **;show** or **;rmd** (Render Markdown), start or stop a browser preview server for a markdown file using `~/.dotfiles/script/mdview.sh`.
+  - The command is entered in the form `;show [start/stop] [file]` or `;rmd [start/stop] [file]`.
   - Action
     - If no action option is given, or `start` is given: run `mdview.sh start <file.md>` and show the printed URL to the user.
     - If `stop` is given: run `mdview.sh stop [<file.md>]`.
@@ -404,9 +404,9 @@ The following is an explanation of the user-defined command.
   - Do not use `mdview.sh` in any other way. Run it only while handling this command, never on your own initiative.
   - Example
     - `;show` -> `mdview.sh start <markdown file most recently created/modified in this conversation>`
-    - `;rm docs/report.md` or `;show start docs/report.md` -> `mdview.sh start docs/report.md`
+    - `;rmd docs/report.md` or `;show start docs/report.md` -> `mdview.sh start docs/report.md`
     - `;show stop` -> `mdview.sh stop`
-    - `;rm stop docs/report.md` -> `mdview.sh stop docs/report.md`
+    - `;rmd stop docs/report.md` -> `mdview.sh stop docs/report.md`
 
 - When receiving the command **;market**, Call `market` skill and use it with options.
 - When receiving the command **;trading**, Call `trading` skill and use it with options.
