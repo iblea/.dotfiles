@@ -34,6 +34,38 @@ vim.keymap.set({"n", "v"}, "<Leader>v", function()
 end, { desc = "Equalize window sizes (clear winfixwidth/height)" })
 EOF
 
+" :w!! sudo 저장 (nvim의 :! 은 tty가 없어 sudo -S 로 비밀번호 전달)
+lua << EOF
+vim.api.nvim_create_user_command("SudoWrite", function()
+  local path = vim.fn.expand("%:p")
+  if path == "" then
+    vim.notify("SudoWrite: 파일 이름 없음", vim.log.levels.ERROR)
+    return
+  end
+  local pw = vim.fn.inputsecret("[sudo] password: ")
+  if pw == "" then
+    return
+  end
+  -- 버퍼를 임시 파일에 저장 (fileformat/eol 보존, alternate 파일 유지)
+  local tmp = vim.fn.tempname()
+  vim.cmd("silent keepalt write! " .. vim.fn.fnameescape(tmp))
+  -- stdin은 비밀번호 전용, 내용은 임시 파일에서 복사 (비밀번호가 파일에 섞이는 것 방지)
+  local out = vim.fn.system({ "sudo", "-S", "-p", "", "cp", tmp, path }, pw .. "\n")
+  vim.fn.delete(tmp)
+  if vim.v.shell_error ~= 0 then
+    vim.notify("SudoWrite 실패: " .. out, vim.log.levels.ERROR)
+    return
+  end
+  -- 디스크 변경 경고(W11) 방지용 재로드, 읽기 불가 파일은 재로드 시 버퍼가 비므로 수정 플래그만 해제
+  if vim.fn.filereadable(path) == 1 then
+    vim.cmd("silent edit!")
+  else
+    vim.bo.modified = false
+  end
+end, { desc = "Write current buffer with sudo" })
+EOF
+cnoreabbrev <expr> w!! getcmdtype() == ":" && getcmdline() ==# "w!!" ? "SudoWrite" : "w!!"
+
 if has("gui_running")
 	source $HOME/.dotfiles/vimrc/gui.vimrc
 	" lua require("gui_init")
