@@ -236,6 +236,7 @@ The following is an explanation of the user-defined command.
 | Utility | `;cire` | Recommend a commit message | - |
 | Utility | `;stg` / `;stage` | Stage the changes you made to Git, and Recommend a commit message | - |
 | Utility | `;gb` / `;gco` | Create a new branch, switch to it, and perform your work on that branch. | - |
+| Utility | `;gw` / `;gwt` / `;gb -wt` / `;gb wt` / `;gb worktree` | Create a git worktree (`.aiagworktree_<branch>`), move into it, and perform your work there. | - |
 | Utility | `;gci` | Create separate commits for each discrete unit of work. | - |
 | Utility | `;gm` | Rebase or merge the branch. | - |
 | Utility | `;cn` | Continue (계속) | - |
@@ -297,11 +298,30 @@ The following is an explanation of the user-defined command.
 
 - When receiving the command **;gb** or **;gco**, follow the process outlined below.
   - The command is entered in the form `;gb <branch name>`. (Example: `;gb aidv/test` / `;gco pr-1`)
+  - If the first argument of `;gb` is `-wt`, `wt`, or `worktree`, follow the `;gw` (worktree) command below instead.
   1. Create a branch named `<branch name>`.
     1-1. If a branch with that name already exists, do not create it.
   2. Switch to that branch.
   3. Perform your work on that branch.
     - When working via the `;gb`/`;gco` command, automatically stage and commit each time a subtask is completed.
+
+- When receiving the command **;gw** or **;gwt** (or **;gb -wt**, **;gb wt**, **;gb worktree**), create a git worktree for the branch, move into it, and perform your work there.
+  - The command is entered in the form `;gw <branch name>`. (Example: `;gw aidv/test` / `;gwt pr-1` / `;gb wt feature/add-login`)
+    - If no branch name is given (e.g., `;gb wt` alone), ask the user for the branch name. Do not treat `wt` / `worktree` as a branch name.
+  - Worktree path: `<main root>/.aiagworktree_<branch name>`, with every `/` in the branch name replaced by `-`.
+    - Example: `aidv/test` -> `.aiagworktree_aidv-test`, `feature/add-login` -> `.aiagworktree_feature-add-login`
+    - `<main root>` is the first path printed by `git worktree list --porcelain`. Do not use `git rev-parse --show-toplevel`; inside a worktree it returns that worktree's path, which would nest worktrees.
+  1. Check `git worktree list`.
+    1-1. If the branch is already checked out in a worktree, do not create a new one; move to that worktree. (If it is the main worktree, tell the user that no separate worktree was created.)
+    1-2. If the worktree path already exists but is not a worktree of that branch, stop and report it to the user.
+  2. Create the worktree.
+    - If the branch exists: `git worktree add <path> <branch name>`
+    - If the branch does not exist: `git worktree add -b <branch name> <path>` (based on the current HEAD)
+  3. Right after creating it, check that the worktree is ignored by the main checkout: `git -C <main root> check-ignore -q <path>`
+    - If it is not ignored, append `/.aiagworktree_*` to `$(git rev-parse --path-format=absolute --git-common-dir)/info/exclude` (local only, not committed), and tell the user.
+  4. Move to the worktree and perform all subsequent file edits and commands there (`cd` into it, or use absolute paths under it). Do not modify files in the original checkout.
+    - Use the `git worktree` commands above only. Do not use agent built-in worktree features (e.g., Claude Code `EnterWorktree`, `claude --worktree`, the `using-git-worktrees` skill), since they create worktrees at different paths.
+  5. As with `;gb`, automatically stage and commit inside the worktree each time a subtask is completed.
 
 - When receiving the command **;gci**, Create separate commits for each discrete unit of work.
   - Ignore changes to .gitignore, uncommitted documents (which are likely temporary), and files used exclusively for local development (e.g., local development configuration files).

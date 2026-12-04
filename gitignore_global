@@ -5,3 +5,5 @@ aitodo.md
 .*.sw?
 
 **/.claude/settings.local.json
+/.aiagworktree_*
+
