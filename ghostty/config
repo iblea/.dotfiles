@@ -208,3 +208,8 @@ mouse-scroll-multiplier = 0.34
 
 # 수직동기화 설정
 window-vsync = true
+
+custom-shader = ~/.dotfiles/ghostty/shaders/cursor_blaze.glsl
+custom-shader = ~/.dotfiles/ghostty/shaders/cursor_fireworks.glsl
+custom-shader-animation = always
+
