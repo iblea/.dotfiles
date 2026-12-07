@@ -1,6 +1,6 @@
 // Power Mode-style typing fireworks.
-// A short cursor move (typing, backspace) bursts particles from the cursor;
-// longer jumps are left to cursor_blaze.glsl (same 1.5 cursor-size threshold).
+// Every cursor move (typing, backspace, jumps) bursts particles where the cursor lands;
+// MAX_MOVE can leave long jumps to cursor_blaze.glsl instead.
 // Shaders keep no state between frames, so only the latest cursor change is drawn:
 // typing fast restarts the burst instead of stacking several.
 
@@ -19,7 +19,9 @@ const float PARTICLE_SIZE = 0.1;  // core radius at launch; shrinks to 0 over th
 const float HALO_SCALE = 3.0;     // glow radius = core radius * HALO_SCALE
 const float HALO_STRENGTH = 0.35;
 const float INTENSITY = 1.2;
-const float MAX_MOVE = 1.5;       // ignore cursor moves longer than this (cursor_blaze's DRAW_THRESHOLD)
+// Ignore cursor moves longer than this; 0.0 = no limit.
+// 1.5 (cursor_blaze's DRAW_THRESHOLD) leaves long jumps to cursor_blaze.glsl.
+const float MAX_MOVE = 0.0;
 // Particle colors are picked from the theme palette: 9..14 = bright red..bright cyan.
 const int PALETTE_FIRST = 9;
 const int PALETTE_COUNT = 6;
@@ -55,8 +57,8 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord)
     }
     t = max(t, 0.0);
 
-    // Early exit 3: typing-sized moves only. A size change (block <-> bar, e.g. a vim mode switch)
-    // or a color-only change is skipped, and long jumps belong to cursor_blaze.glsl.
+    // Early exit 3: a size change (block <-> bar, e.g. a vim mode switch), a color-only change,
+    // or a move longer than MAX_MOVE (when set) is skipped.
     if (any(notEqual(iCurrentCursor.zw, iPreviousCursor.zw))) {
         return;
     }
@@ -67,7 +69,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord)
     float moveSq = dot(move, move);
     float unit = max(iCurrentCursor.z, iCurrentCursor.w);
     float maxMove = MAX_MOVE * unit;
-    if (moveSq == 0.0 || moveSq > maxMove * maxMove) {
+    if (moveSq == 0.0 || (MAX_MOVE > 0.0 && moveSq > maxMove * maxMove)) {
         return;
     }
 

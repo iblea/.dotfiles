@@ -209,7 +209,10 @@ mouse-scroll-multiplier = 0.34
 # 수직동기화 설정
 window-vsync = true
 
-custom-shader = ~/.dotfiles/ghostty/shaders/cursor_blaze.glsl
+# 커서 이펙트 모드 (변경 후 super+shift+r 리로드)
+# 1) 전부 폭죽: blaze 줄 주석 처리
+# 2) 꼬리 + 도착 폭죽: blaze 줄 주석 해제
+# 0) 이전 방식(짧은 이동만 폭죽, 큰 점프는 꼬리): blaze 줄 주석 해제 + cursor_fireworks.glsl의 MAX_MOVE = 1.5
 custom-shader = ~/.dotfiles/ghostty/shaders/cursor_fireworks.glsl
 custom-shader-animation = always
 
