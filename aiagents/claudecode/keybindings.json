@@ -65,8 +65,7 @@
         "up": "confirm:previous",
         "down": "confirm:next",
         "tab": "confirm:nextField",
-        "shift+tab": "confirm:cycleMode",
-        "ctrl+e": "confirm:toggleExplanation"
+        "shift+tab": "confirm:cycleMode"
       }
     },
     {
