@@ -38,10 +38,10 @@ return {
         map("n", "<leader>hS", gitsigns.stage_buffer, "Stage buffer")
         map("n", "<leader>hR", gitsigns.reset_buffer, "Reset buffer")
         map("n", "<leader>hp", gitsigns.preview_hunk, "Preview hunk")
-        map("n", "<leader>hb", function()
+        map("n", "<leader>gb", function()
           gitsigns.blame_line({ full = true })
         end, "Blame current line")
-        map("n", "<leader>hB", gitsigns.toggle_current_line_blame, "Toggle line blame")
+        map("n", "<leader>gB", gitsigns.toggle_current_line_blame, "Toggle line blame")
         map("n", "<leader>hd", gitsigns.diffthis, "Diff current file")
         map("n", "<leader>hD", function()
           gitsigns.diffthis("~")
@@ -68,7 +68,7 @@ return {
     },
     keys = {
       { "<leader>gg", "<cmd>Git<cr>", desc = "Git status" },
-      { "<leader>gb", "<cmd>Git blame<cr>", desc = "Git blame" },
+      { "<leader>g<C-b>", "<cmd>Git blame<cr>", desc = "Git blame" },
       { "<leader>gv", "<cmd>Gvdiffsplit<cr>", desc = "Vertical Git diff" },
       { "<leader>gl", "<cmd>0Gclog<cr>", desc = "Current file Git log" },
     },
@@ -218,6 +218,15 @@ return {
 
       setup_staged_first_file_panel()
 
+      -- 패널 열 때마다 하단에 화면 높이의 1/4로 배치
+      local function bottom_quarter_win()
+        return {
+          type = "split",
+          position = "bottom",
+          height = math.floor(vim.o.lines / 4),
+        }
+      end
+
       return {
         view = {
           default = {
@@ -230,15 +239,11 @@ return {
             layout = "diff2_horizontal",
           },
         },
+        file_panel = {
+          win_config = bottom_quarter_win,
+        },
         file_history_panel = {
-          -- 패널 열 때마다 화면 높이의 1/4로 계산
-          win_config = function()
-            return {
-              type = "split",
-              position = "bottom",
-              height = math.floor(vim.o.lines / 4),
-            }
-          end,
+          win_config = bottom_quarter_win,
         },
         keymaps = {
           file_panel = {
