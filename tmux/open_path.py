@@ -31,6 +31,8 @@ CONTEXT_ROWS = 30   # 커서 위아래로 읽을 줄 수
 MAX_EXTEND = 4      # 위·아래로 이어 붙일 최대 줄 수
 SLACK = 2           # "꽉 참" 판정 여유 칸 (넓은 문자·애매한 폭 문자)
 GAP = 4             # 출력 폭 상한 추정치와의 허용 차이
+MAX_WORDS = 3       # 공백을 넘어 한쪽으로 붙일 최대 단어 수
+JOINS = ("", " ")   # 줄 경계 이음: 그대로 / 공백 자리에서 줄바꿈된 경우 공백 복원
 
 SEPARATORS = frozenset(" \t`\"'<>|│┃║")
 LEAD_STRIP = "([{<"
@@ -206,48 +208,131 @@ def _cursor_token(logicals, row_pos, rows, cur_row, cur_col):
     return None if b is None else (li, b[0], b[1])
 
 
-def _chain_up(logicals, li, start):
-    ups = []
+def _left_spans(text, start):
+    # start에서 왼쪽으로 공백만 사이에 둔 단어를 하나씩 더 붙인 시작 위치들
+    res, s = [], start
+    while len(res) < MAX_WORDS:
+        g = s
+        while g > 0 and text[g - 1] in " \t":
+            g -= 1
+        if g == s or g == 0 or is_sep(text[g - 1]):
+            break
+        w = g
+        while w > 0 and not is_sep(text[w - 1]):
+            w -= 1
+        res.append(w)
+        s = w
+    return res
+
+
+def _right_spans(text, end):
+    # end에서 오른쪽으로 공백만 사이에 둔 단어를 하나씩 더 붙인 끝 위치들
+    res, e = [], end
+    while len(res) < MAX_WORDS:
+        g = e
+        while g < len(text) and text[g] in " \t":
+            g += 1
+        if g == e or g >= len(text) or is_sep(text[g]):
+            break
+        w = g
+        while w < len(text) and not is_sep(text[w]):
+            w += 1
+        res.append(w)
+        e = w
+    return res
+
+
+def _tail_options(t):
+    # 위 줄 끝 조각 후보 [(시작 위치, 조각)]: 마지막 단어부터 공백 넘어 확장
+    e = len(t)
+    while e > 0 and is_sep(t[e - 1]):
+        e -= 1
+    if e == 0:
+        return []
+    s = e
+    while s > 0 and not is_sep(t[s - 1]):
+        s -= 1
+    return [(st, t[st:e]) for st in [s] + _left_spans(t, s)]
+
+
+def _head_options(t):
+    # 아래 줄 첫 조각 후보 [(끝 위치, 조각)]: 첫 단어부터 공백 넘어 확장
+    s = 0
+    while s < len(t) and is_sep(t[s]):
+        s += 1
+    if s >= len(t):
+        return []
+    e = s
+    while e < len(t) and not is_sep(t[e]):
+        e += 1
+    return [(en, t[s:en]) for en in [e] + _right_spans(t, e)]
+
+
+def _dir_ok(s, cwd, home):
+    # 완성된 디렉터리 부분(마지막 '/' 앞)이 실제로 있어야 뒤에 더 붙일 의미가 있음
+    p = s.lstrip(LEAD_STRIP)
+    k = p.rfind("/")
+    if k <= 0:
+        return True
+    d = p[:k]
+    if d == "~" or d.startswith("~/"):
+        d = home + d[1:]
+    return os.path.isdir(os.path.join(cwd, d))
+
+
+def _up_chains(logicals, li, start):
+    # 위 줄로 이어 붙이는 경우들 [(key, 앞에 붙일 문자열)], key = ((줄, 시작, 이음), ...) 가까운 줄부터
+    out = [((), "")]
     if not blank(logicals[li].text[:start]):
-        return ups
-    j = li - 1
-    while j >= 0 and len(ups) < MAX_EXTEND:
+        return out
+
+    def rec(j, key, prefix):
+        if j < 0 or len(key) >= MAX_EXTEND:
+            return
         t = logicals[j].text
-        e = len(t)
-        while e > 0 and is_sep(t[e - 1]):
-            e -= 1
-        if e == 0:
-            break
-        s = e
-        while s > 0 and not is_sep(t[s - 1]):
-            s -= 1
-        ups.append((j, t[s:e]))
-        if not blank(t[:s]):
-            break
-        j -= 1
-    return ups
+        for st, piece in _tail_options(t):
+            for join in JOINS:
+                k, p = key + ((j, st, join),), piece + join + prefix
+                out.append((k, p))
+                if blank(t[:st]):
+                    rec(j - 1, k, p)
+
+    rec(li - 1, (), "")
+    return out
 
 
-def _chain_down(logicals, li, end):
-    downs = []
+def _down_chains(logicals, li, end, base, cwd, home):
+    # 아래 줄로 이어 붙이는 경우들 [(key, 완성 문자열)], 없는 디렉터리로 가는 가지는 버림
+    out = [((), base)]
     if not blank(logicals[li].text[end:]):
-        return downs
-    j = li + 1
-    while j < len(logicals) and len(downs) < MAX_EXTEND:
+        return out
+
+    def rec(j, key, s):
+        if j >= len(logicals) or len(key) >= MAX_EXTEND:
+            return
         t = logicals[j].text
-        s = 0
-        while s < len(t) and is_sep(t[s]):
-            s += 1
-        if s >= len(t):
-            break
-        e = s
-        while e < len(t) and not is_sep(t[e]):
-            e += 1
-        downs.append((j, t[s:e]))
-        if not blank(t[e:]):
-            break
-        j += 1
-    return downs
+        for en, piece in _head_options(t):
+            for join in JOINS:
+                s2 = s + join + piece
+                if not _dir_ok(s2, cwd, home):
+                    continue
+                k = key + ((j, en, join),)
+                out.append((k, s2))
+                if blank(t[en:]):
+                    rec(j + 1, k, s2)
+
+    rec(li + 1, (), base)
+    return out
+
+
+def _boundary(logicals, rows, upper, join):
+    # logicals[upper]와 다음 줄 사이가 줄바꿈(잘림)인지
+    #   이음 없음: 출력 폭 끝까지 찼는지 / 공백 이음: 다음 단어가 못 들어가서 넘어갔는지
+    if join == "":
+        return boundary_state(logicals, rows, upper)
+    widths = [text_width(rows[lg.last].rstrip()) for lg in logicals]
+    fw = _first_word_width(logicals[upper + 1].text)
+    return FULL if widths[upper] + 1 + fw > max(widths) else NOT_FULL
 
 
 def _same_file(a, b):
@@ -273,17 +358,23 @@ def resolve(rows, joined, cur_row, cur_col, cwd, home, hyperlink=""):
     if tok is None:
         return Decision("none", [], "커서 아래에 경로가 없어")
     li, start, end = tok
-    token = logicals[li].text[start:end]
-    ups = _chain_up(logicals, li, start)
-    downs = _chain_down(logicals, li, end)
+    text = logicals[li].text
+    token = text[start:end]
 
-    files = {}
-    for u in range(len(ups) + 1):
-        for d in range(len(downs) + 1):
-            s = "".join(p for _, p in reversed(ups[:u])) + token + "".join(p for _, p in downs[:d])
-            t = parse_target(s, cwd, home)
-            if t and os.path.isfile(t.path):
-                files[(u, d)] = t
+    # key = (같은 줄 시작, 같은 줄 끝, 위 줄 이음, 아래 줄 이음)
+    files, seen = {}, {}
+    for cs in [start] + _left_spans(text, start):
+        for upk, prefix in _up_chains(logicals, li, cs):
+            for ce in [end] + _right_spans(text, end):
+                base = prefix + text[cs:ce]
+                if not _dir_ok(base, cwd, home):
+                    break  # 오른쪽 단어를 더 붙여도 디렉터리 부분은 그대로
+                for dnk, s in _down_chains(logicals, li, ce, base, cwd, home):
+                    if s not in seen:
+                        t = parse_target(s, cwd, home)
+                        seen[s] = t if t and os.path.isfile(t.path) else None
+                    if seen[s]:
+                        files[(cs, ce, upk, dnk)] = seen[s]
 
     if not files:
         return Decision("none", [], "파일을 못 찾았어: " + token)
@@ -294,24 +385,37 @@ def resolve(rows, joined, cur_row, cur_col, cwd, home, hyperlink=""):
     if len(uniq) == 1:
         return Decision("open", [files[uniq[0]]], "")
 
-    def status(u, d):
-        chain = [j for j, _ in reversed(ups[:u])] + [li] + [j for j, _ in downs[:d]]
-        marks = []
-        for upper in chain[:-1]:
-            st = boundary_state(logicals, rows, upper)
-            marks.append({FULL: "ok", NOT_FULL: "bad", UNKNOWN: "unsure"}[st])
-        if u < len(ups) and (u + 1, d) in files:
-            st = boundary_state(logicals, rows, ups[u][0])
-            marks.append({FULL: "bad", NOT_FULL: "ok", UNKNOWN: "unsure"}[st])
-        if d < len(downs) and (u, d + 1) in files:
-            st = boundary_state(logicals, rows, chain[-1])
-            marks.append({FULL: "bad", NOT_FULL: "ok", UNKNOWN: "unsure"}[st])
+    def extension(key, side):
+        # key를 위/아래로 한 줄 더 이은 파일 후보의 마지막 이음
+        cs, ce, upk, dnk = key
+        for k in files:
+            if k[:2] != (cs, ce):
+                continue
+            if side == "up" and k[3] == dnk and len(k[2]) == len(upk) + 1 and k[2][:len(upk)] == upk:
+                return k[2][-1]
+            if side == "down" and k[2] == upk and len(k[3]) == len(dnk) + 1 and k[3][:len(dnk)] == dnk:
+                return k[3][-1]
+        return None
+
+    inner = {FULL: "ok", NOT_FULL: "bad", UNKNOWN: "unsure"}
+    outer = {FULL: "bad", NOT_FULL: "ok", UNKNOWN: "unsure"}
+
+    def status(key):
+        _, _, upk, dnk = key
+        marks = [inner[_boundary(logicals, rows, j, join)] for j, _, join in upk]
+        marks += [inner[_boundary(logicals, rows, j - 1, join)] for j, _, join in dnk]
+        ext = extension(key, "up")
+        if ext:
+            marks.append(outer[_boundary(logicals, rows, ext[0], ext[2])])
+        ext = extension(key, "down")
+        if ext:
+            marks.append(outer[_boundary(logicals, rows, ext[0] - 1, ext[2])])
         if "bad" in marks:
             return "bad"
         return "unsure" if "unsure" in marks else "ok"
 
-    ranked = sorted(uniq, key=lambda k: ["ok", "unsure", "bad"].index(status(*k)))
-    oks = [k for k in ranked if status(*k) == "ok"]
+    ranked = sorted(uniq, key=lambda k: ["ok", "unsure", "bad"].index(status(k)))
+    oks = [k for k in ranked if status(k) == "ok"]
     if len(oks) == 1:
         return Decision("open", [files[oks[0]]], "")
     return Decision("menu", [files[k] for k in ranked], "후보가 여러 개야")
@@ -340,7 +444,10 @@ SHELLS = {"zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "xons
 
 
 def tmux(*args):
-    return subprocess.run(["tmux", *args], capture_output=True, text=True, check=True).stdout
+    p = subprocess.run(["tmux", *args], capture_output=True, text=True)
+    if p.returncode != 0:
+        raise RuntimeError(f"tmux {' '.join(args[:3])} 실패: {p.stderr.strip() or p.returncode}")
+    return p.stdout
 
 
 def fmt_escape(s):
@@ -348,8 +455,9 @@ def fmt_escape(s):
 
 
 def message(pane, text):
+    # display-message는 메시지에 format과 strftime을 적용하므로 #와 % 보존 처리
     target = ["-t", pane] if pane else []
-    tmux("display-message", *target, "-d", "3000", fmt_escape("open_path: " + text))
+    tmux("display-message", *target, "-d", "3000", fmt_escape("open_path: " + text).replace("%", "%%"))
 
 
 def capture(pane, start, end, joined):
@@ -444,9 +552,14 @@ def is_shell(command):
     return name in SHELLS or name == os.path.basename(os.environ.get("SHELL", ""))
 
 
+def window_of(pane):
+    # window 자리(-t target-window)에는 pane id 대신 그 pane이 속한 window id 사용
+    return tmux("display-message", "-p", "-t", pane, "#{window_id}").strip()
+
+
 def open_in_pane(origin, slot, cmd):
     # 같은 window에서 고정 번호(@pane_slot)가 slot인 pane, 셸이 대기 중일 때만 명령 입력
-    out = tmux("list-panes", "-t", origin, "-F", "#{pane_id}\t#{@pane_slot}\t#{pane_current_command}\t#{pane_in_mode}")
+    out = tmux("list-panes", "-t", window_of(origin), "-F", "#{pane_id}\t#{@pane_slot}\t#{pane_current_command}\t#{pane_in_mode}")
     for line in out.splitlines():
         pid, s, command, in_mode = line.split("\t")
         if s.isdigit() and int(s) == int(slot):
@@ -475,7 +588,8 @@ def place():
     elif choice == "k":
         tmux("split-window", "-h", "-t", pane, "-c", cwd, cmd)
     elif choice == "w":
-        tmux("new-window", "-a", "-t", pane, "-c", cwd, cmd)
+        # new-window -t는 window만 받음 (pane id면 "can't specify pane here")
+        tmux("new-window", "-a", "-t", window_of(pane), "-c", cwd, cmd)
     elif choice.isdigit():
         open_in_pane(pane, choice, cmd)
     else:

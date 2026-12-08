@@ -133,6 +133,54 @@ class SoftWrap(unittest.TestCase):
         self.assertEqual((d.action, d.targets), ("open", [T(self.foo)]))
 
 
+class SpacesInPath(unittest.TestCase):
+    # 공백이 들어간 경로: 공백을 넘어 단어를 붙인 후보 중 실제 파일만 채택
+    def setUp(self):
+        self.t = Tree(self)
+        self.md = self.t.file("checking_kisa/1. 정적진단/still_alive_iam_old/catch_exception_classify_iam_old.md")
+        self.head = self.t.root + "/checking_kisa/1."
+        self.tail = "정적진단/still_alive_iam_old/catch_exception_classify_iam_old.md"
+
+    def test_one_line_cursor_on_either_fragment(self):
+        row = f"결과: {self.head} {self.tail} 참고"
+        for name, col in (("앞 조각", text_width_of(row, self.head) + 3), ("뒤 조각", text_width_of(row, self.tail) + 3)):
+            with self.subTest(fragment=name):
+                d = resolve([row], 0, col, self.t.root)
+                self.assertEqual((d.action, d.targets), ("open", [T(self.md)]))
+
+    def test_wrapped_at_the_space(self):
+        # 줄바꿈이 공백 자리에서 일어나 공백이 사라진 경우
+        rows = [f"결과: {self.head}", f"{self.tail} 참고"]
+        for row, col in ((0, text_width_of(rows[0], self.head) + 3), (1, 3)):
+            with self.subTest(row=row):
+                d = resolve(rows, row, col, self.t.root)
+                self.assertEqual((d.action, d.targets), ("open", [T(self.md)]))
+
+    def test_wrapped_fragment_above_also_has_space(self):
+        x = self.t.file("my dir/sub dir/x.md")
+        rows = [f"보기: {self.t.root}/my dir/sub", "dir/x.md"]
+        d = resolve(rows, 1, 2, self.t.root)
+        self.assertEqual((d.action, d.targets), ("open", [T(x)]))
+
+    def test_quoted_path_with_space(self):
+        x = self.t.file("my dir/x.md")
+        row = f'open "{self.t.root}/my dir/x.md" now'
+        d = resolve([row], 0, text_width_of(row, "dir/x.md") + 1, self.t.root)
+        self.assertEqual((d.action, d.targets), ("open", [T(x)]))
+
+    def test_with_and_without_space_both_files_asks(self):
+        a = self.t.file("a.md")
+        xa = self.t.file("x a.md")
+        d = resolve(["see x a.md"], 0, 7, self.t.root)
+        self.assertEqual(d.action, "menu")
+        self.assertCountEqual(d.targets, [T(a), T(xa)])
+
+
+def text_width_of(row, part):
+    # row 안 part 시작 위치의 셀 열
+    return op.text_width(row[:row.index(part)])
+
+
 class CursorColumn(unittest.TestCase):
     def test_wide_characters_use_cell_columns(self):
         t = Tree(self)
@@ -224,13 +272,17 @@ def out(name):
     if os.path.exists(p):
         sys.stdout.write(open(p).read())
 if args[0] == "display-message" and "-p" in args:
-    out("cwd" if args[-1] == "#{pane_current_path}" else "display")
+    out({"#{pane_current_path}": "cwd", "#{window_id}": "window_id"}.get(args[-1], "display"))
 elif args[0] == "capture-pane":
     out("capture_J" if "-J" in args else "capture")
 elif args[0] == "show-options":
     out("opt" + args[-1])
 elif args[0] == "list-panes":
     out("panes")
+fail = os.path.join(d, "fail_" + args[0])
+if os.path.exists(fail):
+    sys.stderr.write(open(fail).read())
+    sys.exit(1)
 '''
 
 
@@ -365,6 +417,7 @@ class TmuxCli(unittest.TestCase):
                                                       "path": self.a, "line": 46}) + "\n")
         self.put("opt@open_path_answer", answer + "\n")
         self.put("panes", "".join("\t".join(p) + "\n" for p in panes))
+        self.put("window_id", "@3\n")
         return self.run_cli("--place")
 
     def test_empty_answer_opens_below(self):
@@ -381,10 +434,14 @@ class TmuxCli(unittest.TestCase):
 
     def test_w_opens_new_window_right_after_current(self):
         log = self.place("w")
-        self.assertEqual(self.opened(log), [["new-window", "-a", "-t", "%5", "-c", self.t.root, self.nvim]])
+        # new-window -t는 window만 받으므로 pane(%5)이 속한 window id로 지정
+        self.assertIn(["display-message", "-p", "-t", "%5", "#{window_id}"], log)
+        self.assertEqual(self.opened(log), [["new-window", "-a", "-t", "@3", "-c", self.t.root, self.nvim]])
 
     def test_pane_number_with_idle_shell_types_command(self):
         log = self.place("3", panes=[("%5", "1", "claude", "1"), ("%9", "3", "zsh", "0")])
+        # list-panes -t도 window 자리라 pane(%5)이 속한 window id로 지정
+        self.assertEqual([c[:3] for c in log if c[0] == "list-panes"], [["list-panes", "-t", "@3"]])
         self.assertEqual(self.opened(log), [["send-keys", "-t", "%9", "-l", self.nvim],
                                             ["send-keys", "-t", "%9", "Enter"],
                                             ["select-pane", "-t", "%9"]])
@@ -410,6 +467,19 @@ class TmuxCli(unittest.TestCase):
         log = self.place("x")
         self.assertEqual(self.opened(log), [])
         self.assertTrue(self.messages(log))
+
+    def test_tmux_failure_message_includes_tmux_reason(self):
+        self.put("fail_new-window", "can't specify pane here\n")
+        log = self.place("w")
+        msgs = self.messages(log)
+        self.assertEqual(len(msgs), 1)
+        self.assertIn("can't specify pane here", msgs[0][-1])
+
+    def test_message_keeps_percent_from_time_expansion(self):
+        # display-message는 메시지에 strftime을 적용해 %1이 1로 바뀌므로 %%로 전달
+        self.put("fail_new-window", "bad target %1\n")
+        log = self.place("w")
+        self.assertIn("bad target %%1", self.messages(log)[0][-1])
 
 
 if __name__ == "__main__":
