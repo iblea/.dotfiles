@@ -230,6 +230,16 @@ return {
             layout = "diff2_horizontal",
           },
         },
+        file_history_panel = {
+          -- 패널 열 때마다 화면 높이의 1/4로 계산
+          win_config = function()
+            return {
+              type = "split",
+              position = "bottom",
+              height = math.floor(vim.o.lines / 4),
+            }
+          end,
+        },
         keymaps = {
           file_panel = {
             ["f"] = false,

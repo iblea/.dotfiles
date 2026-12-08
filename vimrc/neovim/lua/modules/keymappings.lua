@@ -15,3 +15,8 @@ local lsp_fallback_keys = {
 for _, key in ipairs(lsp_fallback_keys) do
   vim.keymap.set("n", "<leader>" .. key, lsp_nop)
 end
+
+-- diff 모드 변경점 이동 및 갱신 (noremap이라 gitsigns의 ]c, [c 매핑 우회, count 지원)
+vim.keymap.set("n", "<leader>dj", "]c", { desc = "Next diff" })
+vim.keymap.set("n", "<leader>dk", "[c", { desc = "Previous diff" })
+vim.keymap.set("n", "<leader>du", "<cmd>diffupdate<cr>", { desc = "Update diff" })

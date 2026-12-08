@@ -193,11 +193,11 @@ nnoremap <C-d> 15<C-e>
 nnoremap <C-a> 15<C-y>
 vnoremap <C-d> 15<C-e>j
 vnoremap <C-a> 15<C-y>k
+" nnoremap <C-a> <C-u>
 
 nnoremap <C-g> <C-f>
 nnoremap <C-f> <C-y>
 vnoremap <C-f> <C-y>
-nnoremap <C-a> <C-u>
 nnoremap <silent><C-u> <ESC><C-]>
 vnoremap q ge
 vnoremap Q gE
