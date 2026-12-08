@@ -63,9 +63,9 @@ class ImageExample(unittest.TestCase):
         d = resolve(self.rows, 3, 2, self.t.root)
         self.assertEqual((d.action, d.targets), ("open", [T(self.java, 46)]))
 
-    def test_cursor_on_non_path_word_opens_nothing(self):
+    def test_cursor_on_non_path_word_finds_no_file(self):
         d = resolve(self.rows, 2, 1, self.t.root)  # "G226"
-        self.assertEqual(d.action, "none")
+        self.assertEqual(d.action, "missing")
 
 
 class ConsecutiveWrappedPaths(unittest.TestCase):
@@ -401,13 +401,64 @@ class TmuxCli(unittest.TestCase):
         self.assertFalse([c for c in log if c[0] in ("capture-pane", "command-prompt")])
         self.assertTrue(self.messages(log))
 
-    def test_no_path_shows_reason_without_prompt(self):
+    def test_missing_file_asks_base_pane_number(self):
+        import json
+        import re
         rows = [""] * 48
-        rows[17] = "nothing here"
+        rows[17] = "see src/B.java:7"
+        self.screen(rows, cy=7, cx=5)
+        log = self.run_cli("%5", "/dev/ttys001")
+        sets = [c for c in log if c[:3] == ["set-option", "-g", "@open_path_retry"]]
+        self.assertEqual(len(sets), 1)
+        self.assertEqual(json.loads(sets[0][3]), {"pane": "%5", "client": "/dev/ttys001"})
+        p = self.prompt(log)
+        self.assertEqual(p[1:3], ["-t", "/dev/ttys001"])
+        self.assertIn("--retry", p[-1])
+        self.assertEqual(p[-1].count("%%%"), 1)
+        self.assertIsNone(re.search(r"(?<!%)%[1-9]", p[-1]))
+        self.assertFalse([c for c in log if c[:3] == ["set-option", "-g", "@open_path_pending"]])
+
+    def test_cursor_on_blank_only_shows_message(self):
+        rows = [""] * 48
+        rows[17] = "    "
         self.screen(rows, cy=7, cx=1)
         log = self.run_cli("%5")
         self.assertFalse([c for c in log if c[0] == "command-prompt"])
         self.assertTrue(self.messages(log))
+
+    # ---------- 기준 pane 번호 응답 처리 (--retry) ----------
+
+    def retry(self, answer, base_has_file=True):
+        import json
+        base = self.t.mkdir("other")
+        if base_has_file:
+            self.b = self.t.file("other/src/B.java")
+        rows = [""] * 48
+        rows[17] = "see src/B.java:7"
+        self.screen(rows, cy=7, cx=5)
+        self.put("opt@open_path_retry", json.dumps({"pane": "%5", "client": "/dev/ttys001"}) + "\n")
+        self.put("opt@open_path_answer", answer + "\n")
+        self.put("panes", f"%5\t1\tclaude\t1\t{self.t.root}\n%9\t3\tzsh\t0\t{base}\n")
+        self.put("window_id", "@3\n")
+        return base, self.run_cli("--retry")
+
+    def test_retry_uses_pane_cwd_then_asks_place(self):
+        base, log = self.retry("3")
+        self.assertEqual(self.pending(log), {"pane": "%5", "client": "/dev/ttys001", "cwd": base,
+                                             "path": self.b, "line": 7})
+        self.assertIn("--place", self.prompt(log)[-1])
+
+    def test_retry_not_found_in_pane_cwd_ends(self):
+        base, log = self.retry("3", base_has_file=False)
+        self.assertFalse([c for c in log if c[0] == "command-prompt"])
+        self.assertTrue(self.messages(log))
+
+    def test_retry_empty_or_invalid_or_unknown_number_ends(self):
+        for answer in ("", "x", "7"):
+            with self.subTest(answer=answer):
+                base, log = self.retry(answer)
+                self.assertFalse([c for c in log if c[0] in ("command-prompt", "capture-pane")])
+                self.assertTrue(self.messages(log))
 
     # ---------- 입력창 응답 처리 (--place) ----------
 
@@ -439,7 +490,7 @@ class TmuxCli(unittest.TestCase):
         self.assertEqual(self.opened(log), [["new-window", "-a", "-t", "@3", "-c", self.t.root, self.nvim]])
 
     def test_pane_number_with_idle_shell_types_command(self):
-        log = self.place("3", panes=[("%5", "1", "claude", "1"), ("%9", "3", "zsh", "0")])
+        log = self.place("3", panes=[("%5", "1", "claude", "1", "/w"), ("%9", "3", "zsh", "0", "/w")])
         # list-panes -t도 window 자리라 pane(%5)이 속한 window id로 지정
         self.assertEqual([c[:3] for c in log if c[0] == "list-panes"], [["list-panes", "-t", "@3"]])
         self.assertEqual(self.opened(log), [["send-keys", "-t", "%9", "-l", self.nvim],
@@ -447,19 +498,19 @@ class TmuxCli(unittest.TestCase):
                                             ["select-pane", "-t", "%9"]])
 
     def test_pane_number_in_copy_mode_leaves_mode_first(self):
-        log = self.place("3", panes=[("%9", "3", "zsh", "1")])
+        log = self.place("3", panes=[("%9", "3", "zsh", "1", "/w")])
         self.assertEqual(self.opened(log)[0], ["send-keys", "-t", "%9", "-X", "cancel"])
         self.assertIn(["send-keys", "-t", "%9", "-l", self.nvim], log)
 
     def test_pane_number_running_program_is_refused(self):
         for cmd in ("nvim", "vim", "claude", "ssh"):
             with self.subTest(cmd=cmd):
-                log = self.place("3", panes=[("%9", "3", cmd, "0")])
+                log = self.place("3", panes=[("%9", "3", cmd, "0", "/w")])
                 self.assertEqual(self.opened(log), [])
                 self.assertTrue(self.messages(log))
 
     def test_missing_pane_number_is_refused(self):
-        log = self.place("7", panes=[("%9", "3", "zsh", "0")])
+        log = self.place("7", panes=[("%9", "3", "zsh", "0", "/w")])
         self.assertEqual(self.opened(log), [])
         self.assertTrue(self.messages(log))
 

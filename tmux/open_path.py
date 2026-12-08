@@ -3,6 +3,7 @@
 #   open_path.py <pane_id> [client]                  : 커서 위치 경로 해석 후 입력창 (후보가 여럿이면 메뉴 먼저)
 #   open_path.py --pick <index> <pane_id> [client]   : 메뉴에서 고른 후보로 입력창
 #   open_path.py --place                             : 입력창 응답대로 열기
+#   open_path.py --retry                             : 못 찾은 경로를 입력받은 pane 번호의 작업 디렉터리 기준으로 재시도
 #     번호 = 같은 window의 해당 고정 번호(@pane_slot) pane, 셸이 대기 중일 때만
 #     j = 아래 분할, k = 오른쪽 분할, w = 현재 window 바로 다음 번호에 새 window, 빈 값 = j
 #
@@ -377,7 +378,7 @@ def resolve(rows, joined, cur_row, cur_col, cwd, home, hyperlink=""):
                         files[(cs, ce, upk, dnk)] = seen[s]
 
     if not files:
-        return Decision("none", [], "파일을 못 찾았어: " + token)
+        return Decision("missing", [], "파일을 못 찾았어: " + token)
     uniq = []
     for key, t in files.items():
         if not any(_same_file(t.path, files[k].path) for k in uniq):
@@ -493,12 +494,12 @@ def resolve_context(ctx):
     # pane 작업 디렉터리 기준으로 못 찾으면 그 디렉터리의 git 루트 기준으로 재시도
     home = os.path.expanduser("~")
     d = resolve(ctx.rows, ctx.joined, ctx.cur_row, ctx.cur_col, ctx.cwd, home, ctx.link)
-    if d.action != "none":
+    if d.action in ("open", "menu"):
         return d
     root = git_root(ctx.cwd)
     if root and root != ctx.cwd:
         d2 = resolve(ctx.rows, ctx.joined, ctx.cur_row, ctx.cur_col, root, home, ctx.link)
-        if d2.action != "none":
+        if d2.action in ("open", "menu"):
             return d2
     return d
 
@@ -530,17 +531,28 @@ def show_menu(pane, client, targets):
     tmux(*args)
 
 
-def ask_place(pane, client, cwd, t):
-    # 열 위치 입력창: 번호 = 해당 pane(셸일 때만), j = 아래, k = 오른쪽, w = 다음 window, 빈 값 = j
+def ask(client, prompt, step):
+    # 입력창 응답을 @open_path_answer에 넣고 이 스크립트의 step 단계 실행
     # 입력창 명령은 %1~%9를 응답으로 치환하므로 pane id(%5 등)는 넣지 않고 전역 옵션으로 전달
-    tmux("set-option", "-g", "@open_path_pending",
-         json.dumps({"pane": pane, "client": client, "cwd": cwd, "path": t.path, "line": t.line}))
-    run = self_command("--place")
+    run = self_command(step)
     if "%" in run:
         raise ValueError("스크립트 경로에 %가 있어 입력창 명령을 만들 수 없어")
     template = f'set-option -g @open_path_answer "%%%" ; run-shell -b \'{run}\''
-    prompt = fmt_escape(label(t).replace(",", " ") + "  열 위치 [번호/j/k/w] (기본 j): ")
-    tmux("command-prompt", *(["-t", client] if client else []), "-p", prompt, template)
+    # -p는 쉼표로 여러 입력창을 나누므로 쉼표 제거
+    tmux("command-prompt", *(["-t", client] if client else []), "-p", fmt_escape(prompt.replace(",", " ")), template)
+
+
+def ask_place(pane, client, cwd, t):
+    # 열 위치 입력창: 번호 = 해당 pane(셸일 때만), j = 아래, k = 오른쪽, w = 다음 window, 빈 값 = j
+    tmux("set-option", "-g", "@open_path_pending",
+         json.dumps({"pane": pane, "client": client, "cwd": cwd, "path": t.path, "line": t.line}))
+    ask(client, label(t) + "  열 위치 [번호/j/k/w] (기본 j): ", "--place")
+
+
+def ask_base(pane, client, reason):
+    # 못 찾았을 때: 기준으로 삼을 pane 번호 입력창
+    tmux("set-option", "-g", "@open_path_retry", json.dumps({"pane": pane, "client": client}))
+    ask(client, reason + "  기준 pane 번호: ", "--retry")
 
 
 def nvim_command(t):
@@ -557,24 +569,33 @@ def window_of(pane):
     return tmux("display-message", "-p", "-t", pane, "#{window_id}").strip()
 
 
-def open_in_pane(origin, slot, cmd):
-    # 같은 window에서 고정 번호(@pane_slot)가 slot인 pane, 셸이 대기 중일 때만 명령 입력
-    out = tmux("list-panes", "-t", window_of(origin), "-F", "#{pane_id}\t#{@pane_slot}\t#{pane_current_command}\t#{pane_in_mode}")
-    for line in out.splitlines():
-        pid, s, command, in_mode = line.split("\t")
+PaneInfo = namedtuple("PaneInfo", "id command in_mode path")
+
+
+def find_pane(origin, slot):
+    # origin과 같은 window에서 고정 번호(@pane_slot)가 slot인 pane, 없으면 None
+    fmt = "\t".join(["#{pane_id}", "#{@pane_slot}", "#{pane_current_command}", "#{pane_in_mode}", "#{pane_current_path}"])
+    for line in tmux("list-panes", "-t", window_of(origin), "-F", fmt).splitlines():
+        pid, s, command, in_mode, path = line.split("\t", 4)
         if s.isdigit() and int(s) == int(slot):
-            break
-    else:
+            return PaneInfo(pid, command, in_mode, path)
+    return None
+
+
+def open_in_pane(origin, slot, cmd):
+    # 해당 번호 pane에서 셸이 대기 중일 때만 명령 입력
+    p = find_pane(origin, slot)
+    if p is None:
         message(origin, f"{slot}번 pane이 없어서 안 열었어")
         return
-    if not is_shell(command):
-        message(origin, f"{slot}번 pane에서 {command} 실행 중이라 안 열었어")
+    if not is_shell(p.command):
+        message(origin, f"{slot}번 pane에서 {p.command} 실행 중이라 안 열었어")
         return
-    if in_mode != "0":
-        tmux("send-keys", "-t", pid, "-X", "cancel")
-    tmux("send-keys", "-t", pid, "-l", cmd)
-    tmux("send-keys", "-t", pid, "Enter")
-    tmux("select-pane", "-t", pid)
+    if p.in_mode != "0":
+        tmux("send-keys", "-t", p.id, "-X", "cancel")
+    tmux("send-keys", "-t", p.id, "-l", cmd)
+    tmux("send-keys", "-t", p.id, "Enter")
+    tmux("select-pane", "-t", p.id)
 
 
 def place():
@@ -606,8 +627,38 @@ def main(pane, client):
         ask_place(pane, client, ctx.cwd, d.targets[0])
     elif d.action == "menu":
         show_menu(pane, client, d.targets)
+    elif d.action == "missing":
+        ask_base(pane, client, d.reason)
     else:
         message(pane, d.reason)
+
+
+def retry():
+    # 기준 pane 번호 응답: 그 pane 작업 디렉터리 기준으로 재해석, 빈 값/잘못된 값/못 찾으면 종료
+    r = json.loads(tmux("show-options", "-g", "-v", "@open_path_retry"))
+    answer = tmux("show-options", "-g", "-v", "@open_path_answer").strip()
+    pane, client = r["pane"], r["client"]
+    if not answer:
+        message(pane, "pane 번호를 안 넣어서 종료")
+        return
+    if not answer.isdigit():
+        message(pane, f"잘못된 pane 번호: {answer}")
+        return
+    base = find_pane(pane, answer)
+    if base is None:
+        message(pane, f"{answer}번 pane이 없어서 종료")
+        return
+    ctx = cursor_context(pane)
+    if ctx is None:
+        message(pane, "copy-mode가 끝나서 종료")
+        return
+    d = resolve_context(ctx._replace(cwd=base.path))
+    if d.action == "open":
+        ask_place(pane, client, base.path, d.targets[0])
+    elif d.action == "menu":
+        show_menu(pane, client, d.targets)
+    else:
+        message(pane, f"{answer}번 pane 기준({base.path})으로도 못 찾아서 종료")
 
 
 def pick(index, pane, client):
@@ -623,6 +674,8 @@ if __name__ == "__main__":
     try:
         if argv == ["--place"]:
             place()
+        elif argv == ["--retry"]:
+            retry()
         elif argv[:1] == ["--pick"] and len(argv) in (3, 4):
             pane = argv[2]
             pick(int(argv[1]), pane, argv[3] if len(argv) == 4 else None)
@@ -630,6 +683,6 @@ if __name__ == "__main__":
             pane = argv[0]
             main(pane, argv[1] if len(argv) == 2 else None)
         else:
-            sys.exit("usage: open_path.py <pane_id> [client] | --pick N <pane_id> [client] | --place")
+            sys.exit("usage: open_path.py <pane_id> [client] | --pick N <pane_id> [client] | --place | --retry")
     except Exception as e:  # run-shell 출력 대신 tmux 메시지로 표시
         message(pane, f"오류: {e}")
