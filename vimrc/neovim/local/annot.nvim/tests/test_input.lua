@@ -82,4 +82,42 @@ return {
     H.eq(vim.api.nvim_get_current_win(), orig)
     H.eq(vim.api.nvim_buf_get_lines(obuf, 0, -1, false), { "" }, "원래 버퍼에 입력 유출 없음")
   end,
+
+  -- on_save 에러: 창·본문 유지(modified), 에러 알림, :q 로 조용히 버려지지 않음
+  test_save_error_keeps_text = function()
+    H.reset()
+    local notes = {}
+    vim.notify = function(msg, level)
+      notes[#notes + 1] = { msg = msg, level = level }
+    end
+    local calls = 0
+    local r = require("annot.input").open({
+      title = "t",
+      initial = "",
+      on_save = function()
+        calls = calls + 1
+        error("annot.store: 쓰기 실패", 0)
+      end,
+    })
+    vim.api.nvim_buf_set_lines(r.buf, 0, -1, false, { "소중한 본문" })
+    local ok, err = pcall(vim.cmd, "write")
+    H.ok(ok, "에러 전파 없음: " .. tostring(err))
+    vim.wait(100)
+    H.ok(vim.api.nvim_win_is_valid(r.win), "창 유지")
+    H.eq(vim.api.nvim_buf_get_lines(r.buf, 0, -1, false), { "소중한 본문" })
+    H.ok(vim.bo[r.buf].modified, "modified 유지")
+    H.eq(notes[1] and notes[1].level, vim.log.levels.ERROR)
+    H.ok(vim.startswith(notes[1].msg, "annot: ") and notes[1].msg:find("쓰기 실패", 1, true), notes[1].msg)
+    -- :q 는 E37 로 거부 (본문 보존)
+    H.eq(pcall(vim.cmd, "quit"), false)
+    H.ok(vim.api.nvim_win_is_valid(r.win), ":q 후 창 유지")
+    -- <C-s> 도 같은 처리
+    vim.api.nvim_feedkeys(vim.keycode("<C-s>"), "x", false)
+    H.eq(calls, 2)
+    H.ok(vim.api.nvim_win_is_valid(r.win), "<C-s> 후 창 유지")
+    H.ok(vim.bo[r.buf].modified, "modified 유지")
+    -- 명시적 취소 q 는 닫음
+    vim.api.nvim_feedkeys("q", "x", false)
+    H.ok(not vim.api.nvim_win_is_valid(r.win), "q 로 닫힘")
+  end,
 }

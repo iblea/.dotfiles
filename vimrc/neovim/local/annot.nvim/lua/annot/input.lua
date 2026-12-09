@@ -33,10 +33,20 @@ function M.open(opts)
     end
   end
 
+  -- 직전 저장 실패 여부 (실패 후 :q 는 E37 로 막아 본문 보존)
+  local failed = false
+
   local function save(from_write)
     local text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
     vim.bo[buf].modified = false
-    opts.on_save(text)
+    local ok, err = pcall(opts.on_save, text)
+    failed = not ok
+    if not ok then
+      -- 창·본문 유지, 미저장 표시 후 에러 알림
+      vim.bo[buf].modified = true
+      vim.notify("annot: 코멘트 저장 실패, 입력창 유지 (:q! 로 버림): " .. tostring(err), vim.log.levels.ERROR)
+      return
+    end
     if from_write then
       -- :wq 가 이어서 창을 닫으므로 지연 닫기 (선행 닫기 시 마지막 창이 닫혀 종료됨)
       vim.schedule(close)
@@ -55,12 +65,14 @@ function M.open(opts)
       save(true)
     end,
   })
-  -- :q 시 E37 방지
+  -- :q 시 E37 방지 (저장 실패 직후는 제외)
   vim.api.nvim_create_autocmd("QuitPre", {
     group = group,
     buffer = buf,
     callback = function()
-      vim.bo[buf].modified = false
+      if not failed then
+        vim.bo[buf].modified = false
+      end
     end,
   })
   vim.api.nvim_create_autocmd("BufWipeout", {
