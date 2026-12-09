@@ -175,6 +175,8 @@ function M.send(target)
     M.notify("tmux 안에서만 전송 가능 ($TMUX, $TMUX_PANE 필요)", vim.log.levels.ERROR)
     return
   end
+  -- 외부 변경 반영 (autoread 재로드 또는 경고) 후 수집
+  pcall(vim.cmd, "checktime " .. api.nvim_get_current_buf())
   local bufnr = current_file()
   if not bufnr then
     return
@@ -188,7 +190,13 @@ function M.send(target)
       M.notify("취소")
       return
     end
-    vim.cmd("write")
+    -- 쓰기 에러 또는 조용한 중단(읽은 뒤 디스크 변경 경고에 n 등) 시 modified 유지
+    local wok, werr = pcall(vim.cmd, "write")
+    if vim.bo[bufnr].modified then
+      local why = wok and "" or (": " .. (tostring(werr):match("E%d+:.*") or tostring(werr)))
+      M.notify("저장 실패, 전송 취소" .. why, vim.log.levels.ERROR)
+      return
+    end
   end
   ask_target(target, function(input)
     if not input or vim.trim(input) == "" then
@@ -223,8 +231,14 @@ function M.send(target)
       M.notify("보낼 pending 코멘트 없음")
       return
     end
-    local now = os.time()
     local src = track.path(bufnr)
+    -- 줄 번호 디스크 기준 보장: 미저장 변경 또는 재로드 전 디스크 변경이면 중단
+    local hash = store.file_hash(src)
+    if vim.bo[bufnr].modified or not hash or hash ~= (store.read(src) or {}).file_hash then
+      M.notify("버퍼가 디스크 내용과 다름, 전송 취소 (저장 또는 재로드 후 다시 전송)", vim.log.levels.ERROR)
+      return
+    end
+    local now = os.time()
     local content = export.build({
       path = src,
       filetype = vim.bo[bufnr].filetype,

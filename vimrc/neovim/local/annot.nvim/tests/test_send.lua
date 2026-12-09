@@ -228,4 +228,137 @@ T.test_send_path_special_chars = function()
   end)
 end
 
+local function exports(t)
+  return vim.fn.glob(t.cfg.state_dir .. "/out/*.md", false, true)
+end
+
+local function has_note(t, level, needle)
+  for _, n in ipairs(t.notes) do
+    if n.level == level and n.msg:find(needle, 1, true) then
+      return true
+    end
+  end
+  return false
+end
+
+-- 전송 없음 확인: 출력 없음, export 없음, 코멘트 pending 유지
+local function nothing_sent(t)
+  vim.wait(400)
+  H.eq(H.read(t.srv.out) or "", "", "agent pane 입력 없음")
+  H.eq(#exports(t), 0, "export 파일 없음")
+  for _, c in ipairs(t.data().comments) do
+    H.eq(c.status, "pending")
+  end
+end
+
+-- 저장하고 보낼까 y: 디스크에 쓴 뒤 저장된(디스크) 줄 번호로 export
+T.test_send_save_yes_uses_saved_lines = function()
+  with_env(nil, function(t)
+    t.add(3, "셋째")
+    vim.api.nvim_buf_set_lines(t.buf, 0, 0, false, { "top" })
+    t.actions.send(t.wp(t.srv.agent))
+    t.out()
+    H.ok(t.confirms[1]:find("저장하고 보낼까?", 1, true), vim.inspect(t.confirms))
+    H.ok(not vim.bo[t.buf].modified, "저장됨")
+    H.eq(H.read(t.path), "top\nl1\nl2\nl3\nl4\nl5\nl6\n")
+    local files = exports(t)
+    H.eq(#files, 1)
+    H.ok(H.read(files[1]):find("\n## 1. L4\n", 1, true), H.read(files[1]))
+    local c = t.data().comments[1]
+    H.eq(c.status, "sent")
+    H.eq(c.range.start_line, 4)
+  end)
+end
+
+-- 저장 실패 (readonly): 에러 전파 없이 중단, 전송 없음
+T.test_send_write_error_aborts = function()
+  with_env(nil, function(t)
+    t.add(3, "셋째")
+    vim.api.nvim_buf_set_lines(t.buf, 0, 0, false, { "top" })
+    vim.bo[t.buf].readonly = true
+    local ok, err = pcall(t.actions.send, t.wp(t.srv.agent))
+    H.ok(ok, "에러 전파 없음: " .. tostring(err))
+    H.eq(#t.confirms, 1)
+    H.ok(vim.bo[t.buf].modified, "여전히 modified")
+    nothing_sent(t)
+    H.eq(t.tmux.last_pane, nil)
+    H.ok(has_note(t, vim.log.levels.ERROR, "저장 실패"), vim.inspect(t.notes))
+  end)
+end
+
+-- 저장 확인 대기 중 디스크 변경 → :write 경고 질문에 n (조용한 중단): 전송 없음
+T.test_send_write_declined_aborts = function()
+  with_env(nil, function(t)
+    t.add(3, "셋째")
+    vim.api.nvim_buf_set_lines(t.buf, 0, 0, false, { "top" })
+    local agent_text = "a1\na2\nl1\nl2\nl3\nl4\nl5\nl6\n"
+    t.actions.confirm = function(msg)
+      t.confirms[#t.confirms + 1] = msg
+      if msg:find("저장하고", 1, true) then
+        H.write(t.path, agent_text)
+        vim.api.nvim_feedkeys("n", "t", false)
+      end
+      return true
+    end
+    local ok, err = pcall(t.actions.send, t.wp(t.srv.agent))
+    H.ok(ok, "에러 전파 없음: " .. tostring(err))
+    H.eq(H.read(t.path), agent_text, "디스크 덮어쓰기 없음")
+    H.ok(vim.bo[t.buf].modified, "여전히 modified")
+    H.eq(#t.confirms, 1, "새 대상 확인까지 진행하지 않음")
+    nothing_sent(t)
+    H.eq(t.tmux.last_pane, nil)
+  end)
+end
+
+-- 대상 입력 중 디스크 변경 (재로드 전, 버퍼 unmodified): 디스크와 다른 줄 번호라 전송 없음
+T.test_send_stale_disk_aborts = function()
+  with_env(nil, function(t)
+    t.add(3, "셋째")
+    local wp = t.wp(t.srv.agent)
+    vim.ui.input = function(_, cb)
+      H.write(t.path, "x1\nx2\nl1\nl2\nl3\nl4\nl5\nl6\n")
+      cb(wp)
+    end
+    t.actions.send()
+    H.ok(not vim.bo[t.buf].modified, "unmodified")
+    nothing_sent(t)
+    H.eq(t.tmux.last_pane, nil)
+    H.ok(has_note(t, vim.log.levels.ERROR, "디스크"), vim.inspect(t.notes))
+  end)
+end
+
+-- 대상 입력 중 버퍼 편집: 미저장 줄 번호로 전송 없음
+T.test_send_modified_during_prompt_aborts = function()
+  with_env(nil, function(t)
+    t.add(3, "셋째")
+    local wp = t.wp(t.srv.agent)
+    vim.ui.input = function(_, cb)
+      vim.api.nvim_buf_set_lines(t.buf, 0, 0, false, { "top" })
+      cb(wp)
+    end
+    t.actions.send()
+    nothing_sent(t)
+    H.eq(t.tmux.last_pane, nil)
+  end)
+end
+
+-- send 시작 시 checktime: autoread 재로드로 옛 위치 코멘트 보관, 전송 없음
+T.test_send_checktime_first = function()
+  with_env(nil, function(t)
+    t.add(3, "셋째")
+    local old = vim.o.autoread
+    vim.o.autoread = true
+    -- 크기 변경으로 checktime 감지 보장
+    H.write(t.path, "x1\nx2\nl1\nl2\nl3\nl4\nl5\nl6\n")
+    local ok, err = pcall(t.actions.send, t.wp(t.srv.agent))
+    vim.o.autoread = old
+    H.ok(ok, tostring(err))
+    H.eq(vim.api.nvim_buf_get_lines(t.buf, 0, 1, false)[1], "x1", "재로드됨")
+    H.eq(t.data().comments[1].status, "archived")
+    vim.wait(400)
+    H.eq(H.read(t.srv.out) or "", "")
+    H.eq(#exports(t), 0)
+  end)
+end
+
 return T
