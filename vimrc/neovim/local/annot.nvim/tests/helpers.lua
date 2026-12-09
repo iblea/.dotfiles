@@ -90,6 +90,8 @@ function H.tmux_server()
     error(err, 2)
   end
   require("annot.config").get().tmux_cmd = cmd
+  -- 테스트에서는 cat pane이 에이전트 역할 (coreutils 설치 시 gcat)
+  require("annot.config").get().agents = { "cat", "gcat" }
   vim.env.TMUX = "annot-test"
   vim.env.TMUX_PANE = srv.self
   return srv

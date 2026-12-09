@@ -93,7 +93,7 @@ T.test_validate = function()
     H.ok(why2 and why2:find("자기 자신"), tostring(why2))
     local ok3, why3 = tmux.validate(s.shell)
     H.eq(ok3, false)
-    H.ok(why3 and why3:find("쉘"), tostring(why3))
+    H.ok(why3 and why3:find("에이전트"), tostring(why3))
     local ok4 = tmux.validate("%9999")
     H.eq(ok4, false)
     tmux.run({ "copy-mode", "-t", s.agent })
@@ -122,6 +122,87 @@ T.test_validate_dead_and_input_off = function()
     H.ok(why2 and why2:find("입력"), tostring(why2))
     tmux.run({ "select-pane", "-e", "-t", s.agent })
     H.eq(tmux.validate(s.agent), true)
+  end)
+end
+
+-- 새 pane 생성 후 프로그램 이름 대기
+local function spawn(tmux, s, shell_cmd, match)
+  local id = vim.trim((tmux.run({ "split-window", "-d", "-t", s.self, "-P", "-F", "#{pane_id}", shell_cmd })))
+  vim.wait(3000, function()
+    local i = tmux.describe(id)
+    return i and i.cmd:match(match) ~= nil
+  end, 50)
+  return id
+end
+
+local function has(list, pat)
+  for _, n in ipairs(list or {}) do
+    if n:match(pat) then
+      return true
+    end
+  end
+  return false
+end
+
+-- 포그라운드 그룹 대기 (ps 반영 지연)
+local function fg_has(tmux, id, pat)
+  return vim.wait(3000, function()
+    return has(tmux.foreground(id), pat)
+  end, 50)
+end
+
+T.test_validate_allowlist_direct = function()
+  with_server(function(s, tmux)
+    H.ok(fg_has(tmux, s.agent, "cat$"), vim.inspect(tmux.foreground(s.agent)))
+    H.eq(tmux.validate(s.agent), true)
+  end)
+end
+
+-- 사용자 launcher 재현: 포그라운드 그룹 리더는 쉘, 그룹 안에 cat
+T.test_validate_allowlist_wrapper = function()
+  with_server(function(s, tmux)
+    local w = spawn(tmux, s, "sh -c 'cat > " .. s.out .. ".w; :'", "sh$")
+    H.ok(tmux.describe(w).cmd:match("sh$"), "pane_current_command가 쉘이어야 함: " .. tmux.describe(w).cmd)
+    H.ok(fg_has(tmux, w, "cat$"), vim.inspect(tmux.foreground(w)))
+    H.eq(tmux.validate(w), true)
+  end)
+end
+
+T.test_validate_rejects_shell_only = function()
+  with_server(function(s, tmux)
+    local ok, why = tmux.validate(s.shell)
+    H.eq(ok, false)
+    H.ok(why:find("에이전트 프로세스 없음", 1, true) and why:find("sh", 1, true), tostring(why))
+  end)
+end
+
+T.test_validate_rejects_non_agent_program = function()
+  with_server(function(s, tmux)
+    local p = spawn(tmux, s, "sleep 600", "sleep$")
+    H.ok(fg_has(tmux, p, "^sleep$"), vim.inspect(tmux.foreground(p)))
+    local ok, why = tmux.validate(p)
+    H.eq(ok, false)
+    H.ok(why:find("sleep", 1, true), tostring(why))
+  end)
+end
+
+T.test_foreground_names = function()
+  with_server(function(s, tmux)
+    local w = spawn(tmux, s, "sh -c 'cat > " .. s.out .. ".w; :'", "sh$")
+    H.ok(fg_has(tmux, w, "cat$"), vim.inspect(tmux.foreground(w)))
+    local names = tmux.foreground(w)
+    H.ok(has(names, "^sh$"), vim.inspect(names))
+    H.ok(has(names, "cat$"), vim.inspect(names))
+    H.eq(tmux.foreground("%9999"), nil)
+  end)
+end
+
+T.test_validate_fails_closed_without_self = function()
+  with_server(function(s, tmux)
+    vim.env.TMUX_PANE = nil
+    local ok, why = tmux.validate(s.agent)
+    H.eq(ok, false)
+    H.ok(why:find("TMUX_PANE", 1, true), tostring(why))
   end)
 end
 

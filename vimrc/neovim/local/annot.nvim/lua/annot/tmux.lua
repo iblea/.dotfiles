@@ -4,13 +4,13 @@ local config = require("annot.config")
 local M = {}
 
 M.last_pane = nil
--- last_pane 전송 시점의 pane_current_command (프로그램 교체 감지용)
-M.last_cmd = nil
+-- last_pane 전송 시점의 에이전트 이름 키 (프로그램 교체 감지용)
+M.last_agent = nil
 
 local FMT = table.concat({
   "#{pane_id}", "#{session_id}", "#{session_name}", "#{window_id}", "#{window_index}",
   "#{pane_index}", "#{pane_current_command}", "#{pane_current_path}", "#{pane_in_mode}",
-  "#{pane_dead}", "#{pane_input_off}",
+  "#{pane_dead}", "#{pane_input_off}", "#{pane_tty}",
 }, "\t")
 
 -- $TMUX, $TMUX_PANE 둘 다 필요
@@ -37,7 +37,7 @@ function M.describe(target)
     return nil
   end
   local f = vim.split(out:gsub("\n$", ""), "\t", { plain = true })
-  if #f ~= 11 or f[1]:sub(1, 1) ~= "%" then
+  if #f ~= 12 or f[1]:sub(1, 1) ~= "%" then
     return nil
   end
   return {
@@ -54,6 +54,7 @@ function M.describe(target)
     in_mode = f[9] ~= "0",
     dead = f[10] == "1",
     input_off = f[11] == "1",
+    tty = f[12],
   }
 end
 
@@ -111,13 +112,57 @@ function M.resolve(input)
   return info.id
 end
 
+-- pane의 포그라운드 프로세스 그룹 이름 목록 (tty 불명 또는 ps 실패 시 nil)
+function M.foreground(pane_id)
+  local info = M.describe(pane_id)
+  local tty = info and info.tty or ""
+  if not tty:match("^/dev/.") then
+    return nil
+  end
+  local ok, res = pcall(function()
+    return vim.system({ "ps", "-t", (tty:gsub("^/dev/", "")), "-o", "pgid=,tpgid=,comm=" }, { text = true }):wait()
+  end)
+  if not ok or res.code ~= 0 then
+    return nil
+  end
+  local names = {}
+  for line in (res.stdout or ""):gmatch("[^\n]+") do
+    local pgid, tpgid, comm = line:match("^%s*(%d+)%s+(%-?%d+)%s+(.-)%s*$")
+    if pgid and pgid == tpgid and comm ~= "" then
+      names[#names + 1] = vim.fs.basename(comm):gsub("^%-", "")
+    end
+  end
+  return names
+end
+
+-- 포그라운드 이름 중 허용 목록과 일치하는 에이전트 이름 (정렬, 쉼표 결합), 없으면 nil
+function M.agent_key(pane_id, names)
+  names = names or M.foreground(pane_id)
+  local found, seen = {}, {}
+  for _, n in ipairs(names or {}) do
+    if not seen[n] and vim.tbl_contains(config.get().agents, n) then
+      seen[n] = true
+      found[#found + 1] = n
+    end
+  end
+  if #found == 0 then
+    return nil
+  end
+  table.sort(found)
+  return table.concat(found, ",")
+end
+
 -- 전송 직전 검증 (false, 이유)
 function M.validate(pane_id)
   local info = M.describe(pane_id)
   if not info or info.id ~= pane_id then
     return false, "pane이 없음: " .. tostring(pane_id)
   end
-  if pane_id == vim.env.TMUX_PANE then
+  local self_pane = vim.env.TMUX_PANE
+  if (self_pane or "") == "" then
+    return false, "$TMUX_PANE 없음"
+  end
+  if pane_id == self_pane then
     return false, "nvim 자기 자신 pane"
   end
   if info.dead then
@@ -129,9 +174,12 @@ function M.validate(pane_id)
   if info.in_mode then
     return false, "copy-mode 상태 pane"
   end
-  local cmd = info.cmd:gsub("^%-", "")
-  if vim.tbl_contains(config.get().shells, cmd) then
-    return false, "쉘이 실행 중인 pane (" .. cmd .. ")"
+  local names = M.foreground(pane_id)
+  if not names then
+    return false, "포그라운드 프로세스 조회 실패"
+  end
+  if not M.agent_key(pane_id, names) then
+    return false, "에이전트 프로세스 없음 (" .. table.concat(names, ", ") .. ")"
   end
   return true
 end

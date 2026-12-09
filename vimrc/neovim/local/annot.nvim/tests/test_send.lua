@@ -197,7 +197,7 @@ T.test_send_default_other_session = function()
     local info = t.tmux.describe(pane3)
     H.eq(info.session, "10")
     t.tmux.last_pane = pane3
-    t.tmux.last_cmd = info.cmd
+    t.tmux.last_agent = t.tmux.agent_key(pane3)
     t.add(2, "첫째")
     t.use_default = true
     t.actions.send()
