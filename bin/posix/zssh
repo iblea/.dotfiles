@@ -1,0 +1,13 @@
+#!/bin/bash
+
+ssh_cmd=(ssh)
+if command -v zssh &>/dev/null; then
+    ssh_cmd=(zssh -z ^Y)
+fi
+if [ -n "$TMUX" ]; then
+    _sock="/tmp/local-tmux-$(date +%s)-${RANDOM}.sock"
+    LC_TMUX_SOCKET="$_sock" command ${ssh_cmd[@]} -R "${_sock}:${TMUX%%,*}" "$@"
+else
+    command ${ssh_cmd[@]} "$@"
+fi
+

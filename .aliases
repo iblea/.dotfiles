@@ -111,19 +111,6 @@ else
     touch $HOME/.ssh/config
 fi
 
-function ssh() {
-    local ssh_cmd=(ssh)
-    if command -v zssh &>/dev/null; then
-        ssh_cmd=(zssh -z ^Y)
-    fi
-    if [ -n "$TMUX" ]; then
-        local _sock="/tmp/local-tmux-$(date +%s)-${RANDOM}.sock"
-        LC_TMUX_SOCKET="$_sock" command ${ssh_cmd[@]} -R "${_sock}:${TMUX%%,*}" "$@"
-    else
-        command ${ssh_cmd[@]} "$@"
-    fi
-}
-
 # some more ls aliases
 
 # alias ll='ls -1shF'
@@ -132,62 +119,11 @@ function ssh() {
 if [ -n "$(alias ll 2>/dev/null)" ]; then
     unalias ll
 fi
-function ll()
-{
-    # NFD(조합형 한글 자모) 구간 밑줄 표시 (UTF-8 바이트 단위 매칭, perl 없으면 생략)
-    if command -v perl >/dev/null 2>&1; then
-        lsoutput=$( ls -lhF --color=always $@ \
-            | perl -pe 's/((?:\xE1[\x84-\x87][\x80-\xBF]|\xEA\xA5[\xA0-\xBF]|\xED\x9E[\xB0-\xBF]|\xED\x9F[\x80-\xBF])+)/\e[4m$1\e[24m/g' )
-    else
-        lsoutput=$( ls -lhF --color=always $@ )
-    fi
-    size_col_width=15
-
-    headline=$(echo "$lsoutput" | head -n 1)
-    is_headline=$(echo "$headline" | grep "^total ")
-    if [ -z "$is_headline" ]; then
-        echo "$lsoutput" | awk '{
-            printf "%-7s ", $5
-            for(i=9;i<=NF;i++) printf "%s ", $i;
-            print ""
-        }'
-    else
-        echo "$headline"
-        # expect first line (total ...)
-        echo "$lsoutput" | tail -n +2 | awk '{
-            printf "%-7s ", $5
-            for(i=9;i<=NF;i++) printf "%s ", $i;
-            print ""
-        }'
-    fi
-}
-
-function lla()
-{
-    lsoutput=$( ls -alhF --color=always $@ )
-    size_col_width=15
-
-    echo "$lsoutput" | head -n 1
-    echo "$lsoutput" | tail -n +2 | awk '{
-        printf "%-7s ", $5
-        for(i=9;i<=NF;i++) printf "%s ", $i;
-        print ""
-    }'
-}
 
 # NFD(조합형 한글 자모) 구간 밑줄 표시 (Windows 전송 전 NFD 파일명 확인용)
 if [ -n "$(alias lea 2>/dev/null)" ]; then
     unalias lea
 fi
-function lea()
-{
-    if [[ -t 1 ]] && command -v perl >/dev/null 2>&1; then
-        command ls -alhF --color=always "$@" \
-            | perl -pe 's/((?:\xE1[\x84-\x87][\x80-\xBF]|\xEA\xA5[\xA0-\xBF]|\xED\x9E[\xB0-\xBF]|\xED\x9F[\x80-\xBF])+)/\e[4m$1\e[24m/g'
-    else
-        command ls -alhF --color=auto "$@"
-    fi
-}
 
 # alias ll='ls -lhF'
 # alias lla='ls -alhF'
@@ -224,111 +160,6 @@ alias psa='ps -aef'
 
 alias rma='rm -v'
 
-function psf() {
-    process_name="$*"
-    ps -aef | head -n1
-    # ps -aef | grep --color=always "$process_name" | grep -v "grep --color.*always.*$process_name"
-    if [ $# -eq 0 ]; then
-        ps -aef
-        return 0
-    fi
-
-    IFS='' process_names=( $@ )
-    processes="$(ps -aef)"
-
-    for process_name in "${process_names[@]}" ; do
-        # bash -c "echo -e \"${processes}\" | grep --color=always \"$process_name\" | grep -v \"grep --color.*always.*$process_name\""
-        echo -e "${processes}" | grep -a --color=always "$process_name" | grep -a -v "grep --color.*always.*$process_name"
-    done
-
-}
-
-function psfid() {
-    process_name="$*"
-    # ps -aef | grep --color=always "$process_name" | grep -v "grep --color.*always.*$process_name"
-    if [ $# -eq 0 ]; then
-        echo "Wrong Argument"
-        return 1
-    fi
-
-    IFS='' process_names=( $@ )
-    processes="$(ps -aef)"
-
-    total_process_ids=""
-    for process_name in "${process_names[@]}" ; do
-        process_ids=$(echo -e "${processes}" | grep -a --color=always "$process_name" | grep -a -v "grep --color.*always.*$process_name" | awk '{ printf "%s ", $2}')
-        total_process_ids+="$process_ids"
-    done
-    echo -n "$total_process_ids"
-    if [ -n "$total_process_ids" ]; then
-        echo -e "\b"
-    fi
-}
-
-
-function perft() {
-    if [ $# -eq 0 ]; then
-        perf top
-        return 0
-    fi
-
-    IFS='' process_names=( $@ )
-    process_str=""
-    for process_name in "${process_names[@]}" ; do
-        process_str="$process_str,$(pidof "$process_name" | tr ' ' ',')"
-    done
-    if [ "${process_str:0:1}" = "," ]; then
-        process_str="${process_str:1}"
-    fi
-    # echo "$process_str"
-    perf top  --pid=$(echo "$process_str")
-    # perf top  --pid=$(pidof "${process_names[@]}" | tr ' ' ',')
-}
-
-function topd() {
-    process_name="$*"
-    if [ $# -eq 0 ]; then
-        top -b -n 1
-        return 0
-    fi
-
-    IFS='' process_names=( $@ )
-    processes="$(top -b -n 1)"
-    echo "$processes" | head -n 7
-
-    for process_name in "${process_names[@]}" ; do
-        echo -e "${processes}" | grep -a --color=always "$process_name" | grep -a -v "grep --color.*always.*$process_name"
-    done
-
-}
-
-function psu() {
-    process_name="$*"
-    ps -aux | head -n1
-    # ps -aux | grep --color=always "$process_name" | grep -v "grep --color.*always.*$process_name"
-    if [ $# -eq 0 ]; then
-        ps -aux
-        return 0
-    fi
-
-    IFS='' process_names=( $@ )
-    processes="$(ps -aux)"
-
-    for process_name in "${process_names[@]}" ; do
-        # bash -c "echo -e \"${processes}\" | grep --color=always \"$process_name\" | grep -v \"grep --color.*always.*$process_name\""
-        echo -e "${processes}" | grep -a --color=always "$process_name" | grep -a -v "grep --color.*always.*$process_name"
-    done
-
-}
-
-function watcha() {
-    if [ $# -eq 2 ]; then
-        watch --color -n $1 -x bash -c "test -f && source ~/.envpath; test -f && source ~/.aliases; $2"
-    else
-        watch --color -n 1 -x bash -c "test -f && source ~/.envpath; source ~/.aliases; $@"
-    fi
-}
-
 alias makef='make -j8'
 
 # add export path
@@ -342,6 +173,12 @@ if [ -d $HOME/.dotfiles/bin/git ]; then
         export PATH=$HOME/.dotfiles/bin/git:$PATH
     fi
 fi
+if [ -d $HOME/.dotfiles/bin/posix ]; then
+    if ! grep -q "$HOME/.dotfiles/bin/posix" <<< "$PATH"; then
+        export PATH=$HOME/.dotfiles/bin/posix:$PATH
+    fi
+fi
+
 
 # if [ -n "$(command -v 'code-insiders')" ]; then
 #     alias code='code-insiders'

@@ -1,0 +1,18 @@
+#!/bin/bash
+
+process_name="$*"
+ps -aux | head -n1
+# ps -aux | grep --color=always "$process_name" | grep -v "grep --color.*always.*$process_name"
+if [ $# -eq 0 ]; then
+    ps -aux
+    exit $?
+fi
+
+IFS='' process_names=( $@ )
+processes="$(ps -aux)"
+
+for process_name in "${process_names[@]}" ; do
+    # bash -c "echo -e \"${processes}\" | grep --color=always \"$process_name\" | grep -v \"grep --color.*always.*$process_name\""
+    echo -e "${processes}" | grep -a --color=always "$process_name" | grep -a -v "grep --color.*always.*$process_name"
+done
+

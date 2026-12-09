@@ -1,0 +1,8 @@
+#!/bin/bash
+
+if [ $# -eq 2 ]; then
+    watch --color -n $1 -x bash -c "test -f && source ~/.envpath; test -f && source ~/.aliases; $2"
+else
+    watch --color -n 1 -x bash -c "test -f && source ~/.envpath; source ~/.aliases; $@"
+fi
+

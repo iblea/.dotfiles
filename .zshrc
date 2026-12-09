@@ -4,6 +4,8 @@ export PATH="$HOME/.local/bin:$PATH"
 fi
 if ! grep -q "$HOME/.dotfiles/bin" <<< "$PATH"; then
 export PATH="$HOME/.dotfiles/bin:$PATH"
+export PATH="$HOME/.dotfiles/bin/git:$PATH"
+export PATH="$HOME/.dotfiles/bin/posix:$PATH"
 fi
 if [ -f $HOME/.envpath ]; then
   # . ~/.envpath

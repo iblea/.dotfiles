@@ -1,0 +1,16 @@
+#!/bin/bash
+
+process_name="$*"
+if [ $# -eq 0 ]; then
+    top -b -n 1
+	exit $?
+fi
+
+IFS='' process_names=( $@ )
+processes="$(top -b -n 1)"
+echo "$processes" | head -n 7
+
+for process_name in "${process_names[@]}" ; do
+    echo -e "${processes}" | grep -a --color=always "$process_name" | grep -a -v "grep --color.*always.*$process_name"
+done
+
