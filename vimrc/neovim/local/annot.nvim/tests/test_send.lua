@@ -197,6 +197,7 @@ T.test_send_default_other_session = function()
     local info = t.tmux.describe(pane3)
     H.eq(info.session, "10")
     t.tmux.last_pane = pane3
+    t.tmux.last_cmd = info.cmd
     t.add(2, "첫째")
     t.use_default = true
     t.actions.send()
@@ -358,6 +359,73 @@ T.test_send_checktime_first = function()
     vim.wait(400)
     H.eq(H.read(t.srv.out) or "", "")
     H.eq(#exports(t), 0)
+  end)
+end
+
+local function status_of(t, body)
+  for _, c in ipairs(t.data().comments) do
+    if c.body == body then
+      return c.status
+    end
+  end
+end
+
+-- pane 명령이 기대 이름(접미 일치, gcat 등 포함)이 될 때까지 대기
+local function wait_cmd(t, pane, cmd)
+  return vim.wait(3000, function()
+    local i = t.tmux.describe(pane)
+    return i and i.cmd:match(cmd .. "$") ~= nil
+  end, 50)
+end
+
+-- 새 대상 확인 거절: export·전송·상태 변경 없음, 기억된 대상 유지
+T.test_send_new_target_rejected = function()
+  with_env(nil, function(t)
+    t.add(2, "첫째")
+    t.actions.send(t.wp(t.srv.agent))
+    local first_out = t.out()
+    t.add(3, "셋째")
+    local out2 = vim.fn.tempname()
+    local pane2 = vim.trim((t.tmux.run({ "split-window", "-d", "-t", t.srv.self, "-P", "-F", "#{pane_id}", "cat > " .. out2 })))
+    H.ok(wait_cmd(t, pane2, "cat"), "pane2 cat 대기")
+    t.confirms = {}
+    t.answer = false
+    t.actions.send(t.wp(pane2))
+    H.eq(#t.confirms, 1)
+    H.ok(t.confirms[1]:find(pane2, 1, true), t.confirms[1])
+    vim.wait(400)
+    H.eq(H.read(out2) or "", "", "새 pane 입력 없음")
+    H.eq(H.read(t.srv.out), first_out, "기존 pane 추가 입력 없음")
+    H.eq(#exports(t), 1, "새 export 없음")
+    H.eq(status_of(t, "셋째"), "pending")
+    H.eq(t.tmux.last_pane, t.srv.agent)
+  end)
+end
+
+-- 직전 pane이라도 실행 프로그램이 바뀌었으면 확인, 거절 시 전송 없음
+T.test_send_same_pane_cmd_changed_confirms = function()
+  with_env(nil, function(t)
+    local wp = t.wp(t.srv.agent)
+    t.add(2, "첫째")
+    t.actions.send(wp)
+    t.out()
+    H.eq(t.tmux.last_pane, t.srv.agent)
+    -- 같은 pane id 에서 다른 프로그램(tee) 실행
+    local out2 = vim.fn.tempname()
+    local _, code = t.tmux.run({ "respawn-pane", "-k", "-t", t.srv.agent, "tee " .. out2 })
+    H.eq(code, 0)
+    H.ok(wait_cmd(t, t.srv.agent, "tee"), "tee 실행 대기")
+    t.add(3, "셋째")
+    t.confirms = {}
+    t.answer = false
+    t.actions.send(wp)
+    H.eq(#t.confirms, 1, "cmd 변경 시 확인 필요")
+    H.ok(t.confirms[1]:find("cmd=" .. t.tmux.describe(t.srv.agent).cmd, 1, true), t.confirms[1])
+    vim.wait(400)
+    H.eq(H.read(out2) or "", "", "거절 후 입력 없음")
+    H.eq(#exports(t), 1, "새 export 없음")
+    H.eq(status_of(t, "셋째"), "pending")
+    H.eq(t.tmux.last_pane, t.srv.agent)
   end)
 end
 

@@ -59,6 +59,31 @@ T.test_resolve_exact_session = function()
   end)
 end
 
+-- 세션 활성 window가 nvim window가 아니어도 .P / W.P 는 nvim pane($TMUX_PANE) 기준 해석
+T.test_resolve_anchored_to_self = function()
+  with_server(function(s, tmux)
+    local a = tmux.describe(s.agent)
+    local me = tmux.describe(s.self)
+    local sh = tmux.describe(s.shell)
+    local _, code = tmux.run({ "select-window", "-t", sh.window_id })
+    H.eq(code, 0)
+    local active = vim.trim((tmux.run({ "display-message", "-p", "-t", me.session_id, "#{window_id}" })))
+    H.eq(active, sh.window_id, "활성 window가 쉘 window로 전환")
+    H.eq(tmux.resolve("." .. a.pane_index), s.agent)
+    H.eq(tmux.resolve("." .. me.pane_index), s.self)
+    H.eq(tmux.resolve(a.window_index .. "." .. a.pane_index), s.agent)
+    H.eq(tmux.resolve(me.window_index .. "." .. me.pane_index), s.self)
+    -- tmux가 클라이언트 pane을 모르는 경우 (TMUX_PANE 없는 tmux_cmd): 기본 세션은 최근 세션 "10"
+    local cfg = require("annot.config").get()
+    cfg.tmux_cmd = vim.list_extend({ "env", "-u", "TMUX_PANE" }, vim.deepcopy(s.cmd))
+    local twin = vim.trim((tmux.run({ "split-window", "-d", "-t", "=10:" .. a.window_index, "-P", "-F", "#{pane_id}", "sleep 600" })))
+    H.eq(tmux.describe(twin).wp, a.wp, "세션 10에 같은 W.P pane 필요")
+    H.eq(vim.trim((tmux.run({ "display-message", "-p", "#{session_name}" }))), "10", "기본 세션이 nvim 세션이 아님")
+    H.eq(tmux.resolve(a.wp), s.agent)
+    H.eq(tmux.resolve("." .. a.pane_index), s.agent)
+  end)
+end
+
 T.test_validate = function()
   with_server(function(s, tmux)
     local ok = tmux.validate(s.agent)

@@ -4,6 +4,8 @@ local config = require("annot.config")
 local M = {}
 
 M.last_pane = nil
+-- last_pane 전송 시점의 pane_current_command (프로그램 교체 감지용)
+M.last_cmd = nil
 
 local FMT = table.concat({
   "#{pane_id}", "#{session_id}", "#{session_name}", "#{window_id}", "#{window_index}",
