@@ -10,6 +10,7 @@ M.last_cmd = nil
 local FMT = table.concat({
   "#{pane_id}", "#{session_id}", "#{session_name}", "#{window_id}", "#{window_index}",
   "#{pane_index}", "#{pane_current_command}", "#{pane_current_path}", "#{pane_in_mode}",
+  "#{pane_dead}", "#{pane_input_off}",
 }, "\t")
 
 -- $TMUX, $TMUX_PANE 둘 다 필요
@@ -36,7 +37,7 @@ function M.describe(target)
     return nil
   end
   local f = vim.split(out:gsub("\n$", ""), "\t", { plain = true })
-  if #f ~= 9 or f[1]:sub(1, 1) ~= "%" then
+  if #f ~= 11 or f[1]:sub(1, 1) ~= "%" then
     return nil
   end
   return {
@@ -51,6 +52,8 @@ function M.describe(target)
     cmd = f[7],
     cwd = f[8],
     in_mode = f[9] ~= "0",
+    dead = f[10] == "1",
+    input_off = f[11] == "1",
   }
 end
 
@@ -116,6 +119,12 @@ function M.validate(pane_id)
   end
   if pane_id == vim.env.TMUX_PANE then
     return false, "nvim 자기 자신 pane"
+  end
+  if info.dead then
+    return false, "프로그램이 종료된 pane"
+  end
+  if info.input_off then
+    return false, "입력이 꺼진 pane"
   end
   if info.in_mode then
     return false, "copy-mode 상태 pane"

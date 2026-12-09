@@ -103,6 +103,28 @@ T.test_validate = function()
   end)
 end
 
+-- 종료된(dead) pane, 입력이 꺼진 pane 거부
+T.test_validate_dead_and_input_off = function()
+  with_server(function(s, tmux)
+    -- 격리 서버 전역: 명령 종료 후에도 pane 유지
+    tmux.run({ "set-option", "-g", "remain-on-exit", "on" })
+    local dead = vim.trim((tmux.run({ "split-window", "-d", "-t", s.self, "-P", "-F", "#{pane_id}", "true" })))
+    local is_dead = vim.wait(3000, function()
+      return vim.trim((tmux.run({ "display-message", "-p", "-t", dead, "#{pane_dead}" }))) == "1"
+    end, 50)
+    H.ok(is_dead, "dead pane 대기: " .. dead)
+    local ok1, why1 = tmux.validate(dead)
+    H.eq(ok1, false)
+    H.ok(why1 and why1:find("종료"), tostring(why1))
+    tmux.run({ "select-pane", "-d", "-t", s.agent })
+    local ok2, why2 = tmux.validate(s.agent)
+    H.eq(ok2, false)
+    H.ok(why2 and why2:find("입력"), tostring(why2))
+    tmux.run({ "select-pane", "-e", "-t", s.agent })
+    H.eq(tmux.validate(s.agent), true)
+  end)
+end
+
 T.test_send = function()
   with_server(function(s, tmux)
     local text = "경로 /a b/c%.md"
