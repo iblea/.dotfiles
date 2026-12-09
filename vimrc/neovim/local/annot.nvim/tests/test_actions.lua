@@ -212,4 +212,64 @@ T.test_add_runs_checktime_first = function()
   H.eq(cs[1].quote, "NEW2")
 end
 
+-- 입력창 열기만 하고 on_save 보관 (저장 시점 직접 제어)
+local function capture_input()
+  local saves = {}
+  require("annot.input").open = function(opts)
+    saves[#saves + 1] = opts.on_save
+  end
+  return saves
+end
+
+local function has_note(t, level, needle)
+  for _, n in ipairs(t.notes) do
+    if n.level == level and n.msg:find(needle, 1, true) then
+      return true
+    end
+  end
+  return false
+end
+
+-- 입력창 열린 동안 버퍼 편집: 옛 범위로 추가하지 않고 본문은 무명 레지스터로
+T.test_add_rejected_when_buffer_edited = function()
+  local t = setup()
+  local saves = capture_input()
+  vim.cmd("3")
+  vim.cmd("Annot add")
+  vim.api.nvim_buf_set_lines(t.buf, 0, 0, false, { "top" })
+  vim.fn.setreg('"', "")
+  saves[1]("편집 후 본문")
+  H.eq(t.store.read(t.rp), nil)
+  H.eq(vim.fn.getreg('"'), "편집 후 본문")
+  H.ok(has_note(t, vim.log.levels.WARN, "레지스터"), vim.inspect(t.notes))
+end
+
+-- 입력창 열린 동안 autoread 재로드: 새 내용에 옛 줄 번호로 추가하지 않음
+T.test_add_rejected_after_reload = function()
+  local t = setup()
+  local saves = capture_input()
+  local old = vim.o.autoread
+  vim.o.autoread = true
+  vim.cmd("3")
+  vim.cmd("Annot add")
+  -- 크기 변경으로 checktime 감지 보장
+  H.write(t.path, "x1\nx2\nl1\nl2\nl3\nl4\nl5\nl6\n")
+  vim.cmd("checktime")
+  vim.o.autoread = old
+  H.eq(vim.api.nvim_buf_get_lines(t.buf, 0, 1, false)[1], "x1", "재로드 필요")
+  vim.fn.setreg('"', "")
+  saves[1]("재로드 후 본문")
+  H.eq(t.store.read(t.rp), nil)
+  H.eq(vim.fn.getreg('"'), "재로드 후 본문")
+  H.ok(has_note(t, vim.log.levels.WARN, "레지스터"), vim.inspect(t.notes))
+  -- 버퍼 변경 없는 추가와 수정(id 있음)은 그대로 동작
+  vim.cmd("3")
+  vim.cmd("Annot add")
+  saves[2]("새 본문")
+  H.eq(#comments(t), 1)
+  vim.cmd("Annot add")
+  saves[3]("수정 본문")
+  H.eq(comments(t)[1].body, "수정 본문")
+end
+
 return T

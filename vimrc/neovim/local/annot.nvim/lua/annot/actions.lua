@@ -87,6 +87,8 @@ function M.add(opts)
     existing = track.find_at(bufnr, range.start_line)[1]
   end
   local id = existing and existing.comment.id
+  -- 입력 중 버퍼 변경(편집·재로드) 감지용
+  local tick = vim.b[bufnr].changedtick
   require("annot.input").open({
     title = ("annot %s"):format(range_label(existing and existing.range or range)),
     initial = existing and existing.comment.body or "",
@@ -101,6 +103,10 @@ function M.add(opts)
         end
       elseif id then
         track.modify(bufnr, id, text)
+      elseif vim.b[bufnr].changedtick ~= tick then
+        -- 범위가 바뀌기 전 내용 기준: 추가 거부, 본문은 무명 레지스터에 보관
+        vim.fn.setreg('"', text)
+        M.notify('입력 중 버퍼가 바뀌어 추가 취소, 본문은 " 레지스터에 보관', vim.log.levels.WARN)
       else
         track.add(bufnr, range, text)
       end
