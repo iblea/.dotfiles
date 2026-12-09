@@ -1,0 +1,102 @@
+-- 코멘트 JSON 저장소: 읽기, 연산 적용, 원자적 쓰기
+
+---@class annot.Range
+---@field start_line integer   -- 1-based
+---@field start_col integer|nil -- 0-based byte, nil이면 줄 단위
+---@field end_line integer     -- 1-based, 포함
+---@field end_col integer|nil   -- 0-based byte, 미포함(exclusive), nil이면 줄 단위
+---@class annot.Comment  -- spec 6.2 필드 그대로
+---@field id string, range annot.Range, quote string, context string, body string
+---@field status "pending"|"sent"|"archived", dirty boolean
+---@field created_at string, updated_at string, sent_at string|nil, sent_to string|nil, export_path string|nil
+---@class annot.FileData { version: 1, path: string, file_hash: string|nil, comments: annot.Comment[] }
+
+local config = require("annot.config")
+
+local M = {}
+
+local uv = vim.uv
+
+function M.realpath(path)
+  return uv.fs_realpath(path)
+end
+
+function M.json_path(realpath)
+  return config.get().state_dir .. "/" .. vim.fn.sha256(realpath) .. ".json"
+end
+
+-- 디스크 바이트 전체 읽기
+local function read_bytes(path)
+  local fd = uv.fs_open(path, "r", 438)
+  if not fd then
+    return nil
+  end
+  local stat = uv.fs_fstat(fd)
+  local data = stat and uv.fs_read(fd, stat.size, 0) or nil
+  uv.fs_close(fd)
+  return data
+end
+
+function M.file_hash(realpath)
+  local data = read_bytes(realpath)
+  if not data then
+    return nil
+  end
+  return vim.fn.sha256(data)
+end
+
+function M.read(realpath)
+  local raw = read_bytes(M.json_path(realpath))
+  if not raw or raw == "" then
+    return nil
+  end
+  local ok, data = pcall(vim.json.decode, raw)
+  if not ok or type(data) ~= "table" then
+    return nil
+  end
+  data.comments = data.comments or {}
+  return data
+end
+
+-- 디스크 최신 JSON 재로드 후 fn 적용, 임시 파일 쓰기 + rename
+function M.update(realpath, fn)
+  local data = M.read(realpath) or { version = 1, path = realpath, comments = {} }
+  fn(data)
+  local jp = M.json_path(realpath)
+  if #data.comments == 0 then
+    uv.fs_unlink(jp)
+    return nil
+  end
+  vim.fn.mkdir(config.get().state_dir, "p")
+  local tmp = jp .. "." .. vim.fn.getpid() .. ".tmp"
+  local fd = assert(uv.fs_open(tmp, "w", 420))
+  local encoded = vim.json.encode(data)
+  uv.fs_write(fd, encoded, 0)
+  uv.fs_close(fd)
+  assert(uv.fs_rename(tmp, jp))
+  return data
+end
+
+function M.list_all()
+  local res = {}
+  local files = vim.fn.glob(config.get().state_dir .. "/*.json", false, true)
+  for _, jp in ipairs(files) do
+    local raw = read_bytes(jp)
+    local ok, data = pcall(vim.json.decode, raw or "")
+    if ok and type(data) == "table" and data.path then
+      data.comments = data.comments or {}
+      res[#res + 1] = data
+    end
+  end
+  return res
+end
+
+function M.new_id()
+  return ("%x%x%x"):format(os.time(), uv.hrtime() % 0xffffff, math.random(0, 0xffffff))
+end
+
+function M.now()
+  return os.date("!%Y-%m-%dT%H:%M:%SZ")
+end
+
+return M
