@@ -5,6 +5,8 @@ M.defaults = {
   state_dir = vim.fn.stdpath("state") .. "/annot",
   tmux_cmd = { "tmux" },
   agents = { "claude", "codex" },
+  -- 포그라운드 그룹에 있으면 전송 거부 (에디터, 페이저, 원격 접속, 권한 상승)
+  blockers = { "vi", "vim", "nvim", "view", "nano", "emacs", "less", "more", "man", "ssh", "mosh", "mosh-client", "telnet", "sudo", "su", "doas" },
   prose_filetypes = { "markdown", "text", "rst", "org", "tex", "asciidoc", "" },
   summary_width = 40,
   quote_max_lines = 10,

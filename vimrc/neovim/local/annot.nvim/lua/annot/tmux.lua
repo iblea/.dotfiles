@@ -178,6 +178,11 @@ function M.validate(pane_id)
   if not names then
     return false, "포그라운드 프로세스 조회 실패"
   end
+  for _, n in ipairs(names) do
+    if vim.tbl_contains(config.get().blockers, n) then
+      return false, "대화형 프로그램 실행 중 (" .. n .. ")"
+    end
+  end
   if not M.agent_key(pane_id, names) then
     return false, "에이전트 프로세스 없음 (" .. table.concat(names, ", ") .. ")"
   end
@@ -196,6 +201,11 @@ function M.send(pane_id, text)
     return false, "paste-buffer 실패: " .. vim.trim(out)
   end
   vim.uv.sleep(config.get().enter_delay_ms)
+  -- Enter 직전 재검증 (지연 중 프로그램 교체 대비, 실패 시 Enter 미전송)
+  local ok, why = M.validate(pane_id)
+  if not ok then
+    return false, "Enter 직전 검증 실패: " .. tostring(why)
+  end
   out, code = M.run({ "send-keys", "-t", pane_id, "Enter" })
   if code ~= 0 then
     return false, "send-keys 실패: " .. vim.trim(out)

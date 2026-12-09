@@ -206,6 +206,39 @@ T.test_validate_fails_closed_without_self = function()
   end)
 end
 
+-- 허용 이름과 차단 이름이 같은 포그라운드 그룹에 있으면 거부
+T.test_validate_rejects_blocker = function()
+  with_server(function(s, tmux)
+    require("annot.config").get().blockers = { "sleep" }
+    local w = spawn(tmux, s, "sh -c 'sleep 600 & exec cat > " .. s.out .. ".b'", "cat$")
+    H.ok(vim.wait(3000, function()
+      local n = tmux.foreground(w)
+      return has(n, "cat$") and has(n, "^sleep$")
+    end, 50), vim.inspect(tmux.foreground(w)))
+    local ok, why = tmux.validate(w)
+    H.eq(ok, false)
+    H.ok(why:find("대화형 프로그램 실행 중 (sleep)", 1, true), tostring(why))
+  end)
+end
+
+-- 백그라운드 job(pgid ~= tpgid)은 에이전트로 보지 않음
+T.test_validate_ignores_background_job = function()
+  with_server(function(s, tmux)
+    local p = spawn(tmux, s, "sh -i", "sh$")
+    tmux.run({ "send-keys", "-t", p, "cat > " .. s.out .. ".j &", "Enter" })
+    -- 백그라운드 cat이 ps에 보일 때까지 대기
+    local seen = vim.wait(3000, function()
+      local info = tmux.describe(p)
+      local r = vim.system({ "ps", "-t", (info.tty:gsub("^/dev/", "")), "-o", "comm=" }, { text = true }):wait()
+      return (r.stdout or ""):match("cat") ~= nil
+    end, 50)
+    H.ok(seen, "백그라운드 cat 필요")
+    H.ok(not has(tmux.foreground(p), "cat$"), vim.inspect(tmux.foreground(p)))
+    local ok, why = tmux.validate(p)
+    H.eq(ok, false, tostring(why))
+  end)
+end
+
 T.test_send = function()
   with_server(function(s, tmux)
     local text = "경로 /a b/c%.md"

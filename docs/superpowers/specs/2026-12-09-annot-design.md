@@ -215,7 +215,7 @@ Plannotator처럼 문서/코드를 읽으면서 특정 부분에 코멘트를 �
 ### 9.2 확인과 기억
 - 마커 기반 자동 선택은 하지 않음. 대상은 항상 사용자가 번호로 입력.
 - 직전에 보낸 pane id를 nvim 인스턴스 전역으로 하나 기억. 다음 입력 프롬프트의 기본값으로만 쓰고, 표시는 그 pane의 현재 `W.P`로 다시 계산 (window 재정렬 반영). pane이 사라졌으면 기본값 없음.
-- 직전과 다른 pane으로 확정되면 확인 프롬프트: `-> %17 (main:2.1, cmd=claude, cwd=~/proj) 로 보낼까? [y/N]`
+- 직전과 다른 pane으로 확정되면 확인 프롬프트: `-> %17 (main:2.1, agent=claude, cwd=~/proj) 로 보낼까? [y/N]`
 
 ### 9.3 전송 직전 검증 (매번)
 - pane이 존재함
@@ -225,6 +225,8 @@ Plannotator처럼 문서/코드를 읽으면서 특정 부분에 코멘트를 �
 - **에이전트 허용 목록** (2026-12-09 사용자 결정, 기존 "쉘이면 거부" 규칙 대체): pane의 포그라운드 프로세스 그룹(`#{pane_tty}`의 tpgid와 같은 pgid를 가진 프로세스들) 중에 이름(경로 제외 basename, 앞의 `-` 제거)이 설정 목록에 있는 프로세스가 하나라도 있어야 함. 기본 목록 `claude codex`, 설정으로 변경 가능.
   - 이유: 런처 스크립트(`-zsh → bash → claude`)로 띄운 에이전트 pane은 tmux가 `#{pane_current_command}`를 `bash`로 보고하므로 쉘 거부 규칙으로는 전송 불가. 반대로 쉘만 거부하면 ssh/mosh/vim/REPL 같은 비쉘 프로그램에 문장+Enter가 들어감. 허용 목록은 둘 다 해결.
   - 프로세스 조회는 `ps -t <tty> -o pgid=,tpgid=,comm=` (쉘 미경유, 인자 배열).
+- **차단 목록**: 포그라운드 그룹에 `vi vim nvim view nano emacs less more man ssh mosh mosh-client telnet sudo su doas` 중 하나라도 있으면 거부 (에이전트와 같은 그룹이어도 에디터/원격 접속이 입력을 받는 경우 방지, 설정 `blockers`). node/python은 에이전트의 MCP 서버가 같은 그룹이므로 차단하지 않음.
+- Enter 직전에 같은 검증을 한 번 더 수행, 실패하면 Enter를 보내지 않음 (붙여넣은 문장은 입력줄에 남음, 코멘트는 pending 유지).
 - 하나라도 실패하면 거부하고 이유 표시, 기억된 타깃은 유지 (사용자가 새 타깃 지정).
 
 ### 9.4 전송 방식

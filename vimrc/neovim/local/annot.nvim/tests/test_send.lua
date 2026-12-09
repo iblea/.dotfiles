@@ -145,7 +145,7 @@ T.test_send_new_target_confirms = function()
     t.actions.send()
     H.eq(#t.confirms, 1)
     local info = t.tmux.describe(pane2)
-    H.eq(t.confirms[1], ("-> %s (%s, cmd=%s, cwd=%s) 로 보낼까?"):format(pane2, info.label, info.cmd, info.cwd))
+    H.eq(t.confirms[1], ("-> %s (%s, agent=%s, cwd=%s) 로 보낼까?"):format(pane2, info.label, t.tmux.agent_key(pane2), info.cwd))
     vim.wait(1500, function()
       return (H.read(out2) or "") ~= ""
     end, 50)
@@ -420,12 +420,59 @@ T.test_send_same_pane_cmd_changed_confirms = function()
     t.answer = false
     t.actions.send(wp)
     H.eq(#t.confirms, 1, "cmd 변경 시 확인 필요")
-    H.ok(t.confirms[1]:find("cmd=" .. t.tmux.describe(t.srv.agent).cmd, 1, true), t.confirms[1])
+    H.ok(t.confirms[1]:find("agent=-", 1, true), t.confirms[1])
     vim.wait(400)
     H.eq(H.read(out2) or "", "", "거절 후 입력 없음")
     H.eq(#exports(t), 1, "새 export 없음")
     H.eq(status_of(t, "셋째"), "pending")
     H.eq(t.tmux.last_pane, t.srv.agent)
+  end)
+end
+
+-- 런처형 pane: 쉘 리더 유지, 에이전트(cat -> tee)만 교체되어도 확인
+T.test_send_launcher_agent_changed_confirms = function()
+  with_env(nil, function(t)
+    t.cfg.agents = { "cat", "gcat", "tee" }
+    local o1, o2 = vim.fn.tempname(), vim.fn.tempname()
+    local p = vim.trim((t.tmux.run({ "split-window", "-d", "-t", t.srv.self, "-P", "-F", "#{pane_id}", "sh -c 'cat > " .. o1 .. "; :'" })))
+    H.ok(vim.wait(3000, function() return t.tmux.agent_key(p) ~= nil end, 50), "cat 에이전트 대기")
+    t.add(2, "첫째")
+    t.actions.send(t.wp(p))
+    H.eq(#t.confirms, 1)
+    H.eq(t.tmux.last_pane, p)
+    t.confirms = {}
+    local _, code = t.tmux.run({ "respawn-pane", "-k", "-t", p, "sh -c 'tee " .. o2 .. "; :'" })
+    H.eq(code, 0)
+    H.ok(vim.wait(3000, function() return t.tmux.agent_key(p) == "tee" end, 50), "tee 대기")
+    t.add(3, "셋째")
+    t.actions.send(t.wp(p))
+    H.eq(#t.confirms, 1, "에이전트 교체 시 확인 필요")
+    H.ok(t.confirms[1]:find("agent=tee", 1, true), t.confirms[1])
+  end)
+end
+
+-- Enter 직전 재검증 실패: Enter 미전송, 코멘트 pending 유지
+T.test_send_revalidate_before_enter = function()
+  with_env(nil, function(t)
+    t.add(2, "첫째")
+    local real, calls = t.tmux.validate, 0
+    t.tmux.validate = function(id)
+      calls = calls + 1
+      if calls == 1 then
+        return real(id)
+      end
+      return false, "교체됨"
+    end
+    t.actions.send(t.wp(t.srv.agent))
+    t.tmux.validate = real
+    H.eq(calls, 2)
+    vim.wait(400)
+    H.eq(t.data().comments[1].status, "pending")
+    H.eq(t.tmux.last_pane, nil)
+    -- 붙여넣기는 되었으나 Enter(개행) 없음
+    local got = H.read(t.srv.out) or ""
+    H.ok(not got:find("\n", 1, true), "Enter 미전송 필요: " .. vim.inspect(got))
+    H.eq(#vim.fn.glob(t.cfg.state_dir .. "/out/*.md", false, true), 1)
   end)
 end
 

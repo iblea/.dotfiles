@@ -215,7 +215,7 @@ function M.send(target)
     end
     -- 새 pane 또는 직전 전송 이후 실행 프로그램이 바뀐 pane은 확인
     if pane_id ~= tmux.last_pane or tmux.agent_key(pane_id) ~= tmux.last_agent then
-      local msg = ("-> %s (%s, cmd=%s, cwd=%s) 로 보낼까?"):format(pane_id, info.label, info.cmd, info.cwd)
+      local msg = ("-> %s (%s, agent=%s, cwd=%s) 로 보낼까?"):format(pane_id, info.label, tmux.agent_key(pane_id) or "-", info.cwd)
       if not M.confirm(msg) then
         M.notify("취소")
         return
