@@ -41,6 +41,8 @@ function M.open(opts)
       -- :wq 가 이어서 창을 닫으므로 지연 닫기 (선행 닫기 시 마지막 창이 닫혀 종료됨)
       vim.schedule(close)
     else
+      -- insert 모드 해제 후 닫기 (원래 창에 insert 모드 유출 방지)
+      vim.cmd("stopinsert")
       close()
     end
   end

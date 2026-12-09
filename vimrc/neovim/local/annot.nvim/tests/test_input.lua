@@ -59,11 +59,27 @@ return {
     H.ok(not vim.api.nvim_win_is_valid(t.win), "win 닫힘")
   end,
 
-  test_ctrl_s_mapped = function()
+  test_ctrl_s_normal = function()
+    H.reset()
+    local orig = vim.api.nvim_get_current_win()
     local t = open("a")
-    vim.api.nvim_buf_call(t.buf, function()
-      H.ok(vim.fn.maparg("<C-s>", "n") ~= "", "n 매핑")
-      H.ok(vim.fn.maparg("<C-s>", "i") ~= "", "i 매핑")
-    end)
+    vim.api.nvim_buf_set_lines(t.buf, 0, -1, false, { "n1", "n2" })
+    vim.api.nvim_feedkeys(vim.keycode("<C-s>"), "x", false)
+    H.eq(t.saved, { "n1\nn2" })
+    H.ok(not vim.api.nvim_win_is_valid(t.win), "win 닫힘")
+    H.eq(vim.api.nvim_get_mode().mode, "n")
+    H.eq(vim.api.nvim_get_current_win(), orig)
+  end,
+
+  test_ctrl_s_insert = function()
+    local t = open("a")
+    local orig = vim.fn.win_getid(vim.fn.winnr("#"))
+    local obuf = vim.api.nvim_win_get_buf(orig)
+    vim.api.nvim_feedkeys(vim.keycode("i<C-s>x"), "x", false)
+    H.eq(t.saved, { "a" })
+    H.ok(not vim.api.nvim_win_is_valid(t.win), "win 닫힘")
+    H.eq(vim.api.nvim_get_mode().mode, "n")
+    H.eq(vim.api.nvim_get_current_win(), orig)
+    H.eq(vim.api.nvim_buf_get_lines(obuf, 0, -1, false), { "" }, "원래 버퍼에 입력 유출 없음")
   end,
 }
