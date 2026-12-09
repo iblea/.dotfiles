@@ -25,7 +25,7 @@ if [ -n "$(command -v tmux)" ]; then
       else
         # /tmp/tmux socket 정리 (활성 세션이 없는 소켓만 제거, 백그라운드)
         {
-          for _sock in /tmp/local-tmux-*-*.sock; do
+          for _sock in /tmp/local-tmux-*-*.sock(N); do
             [ -e "$_sock" ] || continue
             [ -n "$LC_TMUX_SOCKET" ] && [ "$_sock" = "$LC_TMUX_SOCKET" ] && continue
             timeout 1 tmux -S "$_sock" list-sessions &>/dev/null && continue

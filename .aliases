@@ -163,17 +163,17 @@ alias rma='rm -v'
 alias makef='make -j8'
 
 # add export path
-if [ -d $HOME/.dotfiles/bin/ ]; then
+if [ -d "$HOME/.dotfiles/bin/" ]; then
     if ! grep -q "$HOME/.dotfiles/bin" <<< "$PATH"; then
         export PATH=$HOME/.dotfiles/bin:$PATH
     fi
 fi
-if [ -d $HOME/.dotfiles/bin/git ]; then
+if [ -d "$HOME/.dotfiles/bin/git" ]; then
     if ! grep -q "$HOME/.dotfiles/bin/git" <<< "$PATH"; then
         export PATH=$HOME/.dotfiles/bin/git:$PATH
     fi
 fi
-if [ -d $HOME/.dotfiles/bin/posix ]; then
+if [ -d "$HOME/.dotfiles/bin/posix" ]; then
     if ! grep -q "$HOME/.dotfiles/bin/posix" <<< "$PATH"; then
         export PATH=$HOME/.dotfiles/bin/posix:$PATH
     fi
