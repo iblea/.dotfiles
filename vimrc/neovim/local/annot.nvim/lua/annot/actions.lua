@@ -266,6 +266,27 @@ function M.rm()
   end
 end
 
+-- 코멘트 목록 float (all이면 전체 파일)
+function M.list(all)
+  local origin = api.nvim_get_current_win()
+  local path
+  if not all then
+    local bufnr = api.nvim_get_current_buf()
+    local ok, why = M.is_real_file(bufnr)
+    if not ok then
+      M.notify(why, vim.log.levels.WARN)
+      return
+    end
+    path = track.path(bufnr) or store.realpath(api.nvim_buf_get_name(bufnr))
+  end
+  local list = require("annot.list")
+  if #list.items({ all = all, path = path }) == 0 then
+    M.notify("코멘트 없음")
+    return
+  end
+  list.open({ all = all, origin_win = origin })
+end
+
 function M.toggle()
   render.expanded = not render.expanded
   track.redraw_all()
