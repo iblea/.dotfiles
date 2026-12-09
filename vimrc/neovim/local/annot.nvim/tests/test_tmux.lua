@@ -115,6 +115,19 @@ T.test_send = function()
   end)
 end
 
+-- 격리 서버 kill 후 소켓 파일 삭제 (죽은 소켓 누적 방지)
+T.test_helper_kill_removes_socket = function()
+  if not has_tmux then
+    return
+  end
+  H.reset()
+  local srv = H.tmux_server()
+  local sock = vim.trim((require("annot.tmux").run({ "display-message", "-p", "#{socket_path}" })))
+  srv.kill()
+  H.ok(sock:match("/annot%-test%-%d+$"), sock)
+  H.eq(vim.uv.fs_stat(sock), nil, "소켓 파일 삭제 필요: " .. sock)
+end
+
 T.test_available = function()
   H.reset()
   local tmux = require("annot.tmux")

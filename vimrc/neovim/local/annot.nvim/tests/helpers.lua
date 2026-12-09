@@ -61,7 +61,12 @@ function H.tmux_server()
   end
   local srv = { cmd = cmd, out = out }
   function srv.kill()
+    -- kill 전 소켓 경로 확인, kill 후 소켓 파일 삭제 (격리 소켓 이름일 때만)
+    local sock = t({ "display-message", "-p", "#{socket_path}" })
     t({ "kill-server" })
+    if sock:match("/annot%-test%-%d+$") then
+      os.remove(sock)
+    end
     vim.env.TMUX = nil
     vim.env.TMUX_PANE = nil
   end
