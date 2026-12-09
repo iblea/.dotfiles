@@ -221,7 +221,10 @@ Plannotator처럼 문서/코드를 읽으면서 특정 부분에 코멘트를 �
 - pane이 존재함
 - pane id가 nvim 자신(`$TMUX_PANE`)이 아님
 - `#{pane_in_mode} == 0` (copy-mode면 거부, 자동 해제하지 않음)
-- `#{pane_current_command}`가 쉘이 아님. 기본 목록 `sh bash zsh fish dash ksh tcsh csh nu` (앞의 `-` 제거 후 비교), 설정으로 변경 가능. 에이전트가 종료되고 쉘로 돌아온 pane에 문장이 명령으로 실행되는 것을 막기 위함.
+- `#{pane_dead} == 0`, `#{pane_input_off} == 0` (최종 리뷰 반영)
+- **에이전트 허용 목록** (2026-12-09 사용자 결정, 기존 "쉘이면 거부" 규칙 대체): pane의 포그라운드 프로세스 그룹(`#{pane_tty}`의 tpgid와 같은 pgid를 가진 프로세스들) 중에 이름(경로 제외 basename, 앞의 `-` 제거)이 설정 목록에 있는 프로세스가 하나라도 있어야 함. 기본 목록 `claude codex`, 설정으로 변경 가능.
+  - 이유: 런처 스크립트(`-zsh → bash → claude`)로 띄운 에이전트 pane은 tmux가 `#{pane_current_command}`를 `bash`로 보고하므로 쉘 거부 규칙으로는 전송 불가. 반대로 쉘만 거부하면 ssh/mosh/vim/REPL 같은 비쉘 프로그램에 문장+Enter가 들어감. 허용 목록은 둘 다 해결.
+  - 프로세스 조회는 `ps -t <tty> -o pgid=,tpgid=,comm=` (쉘 미경유, 인자 배열).
 - 하나라도 실패하면 거부하고 이유 표시, 기억된 타깃은 유지 (사용자가 새 타깃 지정).
 
 ### 9.4 전송 방식
@@ -301,6 +304,7 @@ Plannotator처럼 문서/코드를 읽으면서 특정 부분에 코멘트를 �
 - 전송 대상은 자동 선택 없이 항상 pane/window 번호를 입력받음. 기존 `<leader>b`/`<leader>n` 규칙에 맞추지 않음
 - markdown뿐 아니라 java/cpp/text 등 다양한 형식이 대상
 - 파일이 밖에서 바뀌면 재앵커링 대신 보관(삭제 아님)으로 감
+- 전송 대상 pane은 포그라운드 프로세스 그룹에 허용 목록(기본 `claude`, `codex`)의 프로세스가 있을 때만 에이전트로 인정 (2026-12-09, 최종 리뷰 I3 대응)
 
 ### 설계자가 정한 것 (사용자 확인 완료)
 - 기존 규칙에 맞추지 않으므로 문서 원안 유지: 전송 시 Enter까지 누름, 보낼 텍스트는 문장 템플릿 + 경로, window만 입력하면 입력 시점 활성 pane
