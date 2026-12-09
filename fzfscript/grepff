@@ -7,14 +7,17 @@ if [ -z "$(command -v fzf)" ]; then
 fi
 
 fzf_open_script="$HOME/.dotfiles/fzfscript/open_editor.sh"
-fzf_execute="execute-silent"
-PATH_BACKUP="$PATH"
-export PATH=$( echo "$PATH" | sed -e "s|$HOME/\.dotfiles/bin:\?||" )
-if [ -z "$(command -v code)" ] && [ -z "$(command -v cursor)" ]; then
-    fzf_execute="become"
+# open_editor.sh와 동일 기준 (VSCode 터미널 + code/cursor 존재 시에만 execute-silent)
+fzf_execute="become"
+if [ -n "$TERM_VSCODE" ]; then
+    PATH_BACKUP="$PATH"
+    export PATH=$( echo "$PATH" | sed -e "s|$HOME/\.dotfiles/bin:\?||" )
+    if [ -n "$(command -v code)" ] || [ -n "$(command -v cursor)" ]; then
+        fzf_execute="execute-silent"
+    fi
+    PATH="$PATH_BACKUP"
 fi
-PATH="$PATH_BACKUP"
-if [ -z "$(command -v code)" ] && [ -z "$(command -v vim)" ]; then
+if [ -z "$(command -v code)" ] && [ -z "$(command -v vim)" ] && [ -z "$(command -v nvim)" ]; then
     $HOME/.dotfiles/grepscript/agrepn "$@"
     exit $?
 fi
