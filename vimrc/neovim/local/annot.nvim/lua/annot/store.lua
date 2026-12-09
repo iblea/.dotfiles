@@ -69,11 +69,28 @@ function M.update(realpath, fn)
   end
   vim.fn.mkdir(config.get().state_dir, "p")
   local tmp = jp .. "." .. vim.fn.getpid() .. ".tmp"
-  local fd = assert(uv.fs_open(tmp, "w", 420))
   local encoded = vim.json.encode(data)
-  uv.fs_write(fd, encoded, 0)
-  uv.fs_close(fd)
-  assert(uv.fs_rename(tmp, jp))
+  -- 쓰기 실패 시 tmp 삭제 후 에러 (기존 JSON 보존)
+  local function fail(msg)
+    uv.fs_unlink(tmp)
+    error("annot.store: " .. msg, 0)
+  end
+  local fd, oerr = uv.fs_open(tmp, "w", 420)
+  if not fd then
+    fail("tmp 열기 실패: " .. tostring(oerr))
+  end
+  local written, werr = uv.fs_write(fd, encoded, 0)
+  local cok, cerr = uv.fs_close(fd)
+  if not written or written ~= #encoded then
+    fail("쓰기 실패: " .. tostring(werr or ("짧은 쓰기 " .. tostring(written))))
+  end
+  if not cok then
+    fail("close 실패: " .. tostring(cerr))
+  end
+  local rok, rerr = uv.fs_rename(tmp, jp)
+  if not rok then
+    fail("rename 실패: " .. tostring(rerr))
+  end
   return data
 end
 

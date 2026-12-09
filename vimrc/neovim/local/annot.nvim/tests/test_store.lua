@@ -80,6 +80,20 @@ return {
     H.ok(not vim.uv.fs_stat(store.json_path(rp)), "json 삭제됨")
   end,
 
+  test_write_failure_keeps_json = function()
+    local store, rp = setup_file("a.md")
+    store.update(rp, function(d) table.insert(d.comments, mk(store, "A")) end)
+    local before = H.read(store.json_path(rp))
+    local orig = vim.uv.fs_write
+    vim.uv.fs_write = function(_, data) return #data - 1 end -- 짧은 쓰기 모사
+    local ok = pcall(store.update, rp, function(d) table.insert(d.comments, mk(store, "B")) end)
+    vim.uv.fs_write = orig
+    H.ok(not ok, "에러 발생")
+    H.eq(H.read(store.json_path(rp)), before, "기존 JSON 유지")
+    local dir = require("annot.config").get().state_dir
+    H.eq(vim.fn.glob(dir .. "/*.tmp", false, true), {}, "tmp 없음")
+  end,
+
   test_json_path_symlink = function()
     local store, rp, p, dir = setup_file("a.md")
     local link = dir .. "/link.md"
