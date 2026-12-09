@@ -350,4 +350,24 @@ return {
     H.eq(H.read(bak[1]), broken)
     H.ok(notes[1] and notes[1].level == vim.log.levels.WARN, vim.inspect(notes))
   end,
+
+  -- cpo+=+ 의 :w other (버퍼 unmodified 로 바뀜): BufWritePost 가 이 파일 JSON 위치를 바꾸지 않음
+  test_write_other_cpo_plus_ignored = function()
+    local t = setup("l1\nl2\ntarget\nl4\nl5\nl6\nl7\n")
+    local c = t.track.add(t.buf, L(3), "c")
+    vim.api.nvim_buf_set_lines(t.buf, 0, 0, false, { "new1", "new2" })
+    local cpo = vim.o.cpoptions
+    vim.o.cpoptions = cpo .. "+"
+    local other = vim.fn.fnamemodify(t.path, ":h") .. "/other.txt"
+    local ok, err = pcall(vim.cmd, "silent write " .. vim.fn.fnameescape(other))
+    vim.o.cpoptions = cpo
+    H.ok(ok, tostring(err))
+    H.ok(not vim.bo[t.buf].modified, "cpo+ 로 modified 해제")
+    H.eq(by_id(t, c.id).range, L(3))
+    vim.cmd("silent edit!")
+    local v = t.track.visible(t.buf)
+    H.eq(#v, 1)
+    H.eq(v[1].range, L(3))
+    H.eq(vim.api.nvim_buf_get_lines(t.buf, 2, 3, false)[1], "target")
+  end,
 }

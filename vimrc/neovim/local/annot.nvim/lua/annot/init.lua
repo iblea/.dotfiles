@@ -103,7 +103,7 @@ function M.setup(opts)
     group = group,
     callback = function(args)
       if attachable(args.buf) then
-        track.on_write(args.buf)
+        track.on_write(args.buf, args.match)
       end
     end,
   })

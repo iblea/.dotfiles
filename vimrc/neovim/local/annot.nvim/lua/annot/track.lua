@@ -199,9 +199,14 @@ function M.attach(bufnr)
 end
 
 -- BufWritePost 처리: 위치 반영, 삭제 범위·모르는 코멘트 보관, file_hash 갱신
-function M.on_write(bufnr)
+-- written: 실제로 쓴 파일 (<amatch>), 버퍼 파일이 아니면 무시
+function M.on_write(bufnr, written)
   local st = state[bufnr]
   if not st then
+    return
+  end
+  -- 다른 파일로 쓰기(:w other, cpo+=+ 로 modified 해제된 경우 포함): 이 파일 위치 갱신 생략
+  if written and store.realpath(written) ~= store.realpath(api.nvim_buf_get_name(bufnr)) then
     return
   end
   -- :saveas 등으로 대상 파일 변경 시 새 경로로 재추적
