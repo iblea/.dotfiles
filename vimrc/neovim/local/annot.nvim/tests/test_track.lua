@@ -330,4 +330,24 @@ return {
     H.eq(by_id(t, c.id).range, L(7))
     H.eq(by_id(t, d.id).range, { start_line = 9, start_col = 1, end_line = 9, end_col = 2 })
   end,
+
+  -- 손상 JSON 상태에서 원본 저장: JSON 삭제 대신 원본 바이트 보관
+  test_corrupt_json_kept_on_write = function()
+    local t = setup()
+    t.track.add(t.buf, L(2), "keep me")
+    local jp = t.store.json_path(t.rp)
+    local raw = H.read(jp)
+    local broken = raw:sub(1, #raw - 3)
+    H.write(jp, broken)
+    local notes = {}
+    vim.notify = function(msg, level)
+      notes[#notes + 1] = { msg = msg, level = level }
+    end
+    vim.api.nvim_buf_set_lines(t.buf, 0, 0, false, { "z" })
+    save(t)
+    local bak = vim.fn.glob(jp .. ".corrupt-*", false, true)
+    H.eq(#bak, 1)
+    H.eq(H.read(bak[1]), broken)
+    H.ok(notes[1] and notes[1].level == vim.log.levels.WARN, vim.inspect(notes))
+  end,
 }

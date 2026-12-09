@@ -45,6 +45,7 @@ function M.file_hash(realpath)
   return vim.fn.sha256(data)
 end
 
+-- JSON 없음: nil, 디코드 불가: nil, "corrupt"
 function M.read(realpath)
   local raw = read_bytes(M.json_path(realpath))
   if not raw or raw == "" then
@@ -52,7 +53,7 @@ function M.read(realpath)
   end
   local ok, data = pcall(vim.json.decode, raw)
   if not ok or type(data) ~= "table" then
-    return nil
+    return nil, "corrupt"
   end
   data.comments = data.comments or {}
   return data
@@ -60,9 +61,19 @@ end
 
 -- 디스크 최신 JSON 재로드 후 fn 적용, 임시 파일 쓰기 + rename
 function M.update(realpath, fn)
-  local data = M.read(realpath) or { version = 1, path = realpath, comments = {} }
-  fn(data)
+  local data, err = M.read(realpath)
   local jp = M.json_path(realpath)
+  if err == "corrupt" then
+    -- 손상 JSON은 덮어쓰기·삭제 전 별도 이름으로 보관 (보관 실패 시 중단)
+    local bak = jp .. ".corrupt-" .. os.date("%Y%m%d-%H%M%S")
+    local rok, rerr = uv.fs_rename(jp, bak)
+    if not rok then
+      error("annot.store: 손상 JSON 보관 실패: " .. tostring(rerr), 0)
+    end
+    vim.notify("annot: 코멘트 JSON 손상, " .. bak .. " 로 보관 후 빈 상태로 진행", vim.log.levels.WARN)
+  end
+  data = data or { version = 1, path = realpath, comments = {} }
+  fn(data)
   if #data.comments == 0 then
     uv.fs_unlink(jp)
     return nil

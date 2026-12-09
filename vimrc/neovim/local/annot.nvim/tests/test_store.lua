@@ -134,4 +134,33 @@ return {
     H.ok(c.is_prose("markdown") and c.is_prose("text") and c.is_prose(""), "prose")
     H.ok(not c.is_prose("java") and not c.is_prose("cpp"), "code")
   end,
+
+  -- 디코드 불가 JSON: update 전 .corrupt-* 로 원본 보관 + 경고, read/list_all 은 부작용 없음
+  test_corrupt_json_kept = function()
+    local store, rp = setup_file("a.md")
+    local jp = store.json_path(rp)
+    local garbage = '{"version":1,"comments":[{"id":"x1"'
+    H.write(jp, garbage)
+    local notes = {}
+    vim.notify = function(msg, level)
+      notes[#notes + 1] = { msg = msg, level = level }
+    end
+    local r, err = store.read(rp)
+    H.eq(r, nil)
+    H.eq(err, "corrupt")
+    H.eq(#store.list_all(), 0)
+    H.eq(H.read(jp), garbage, "read/list_all 은 원본 유지")
+    H.eq(vim.fn.glob(jp .. ".corrupt-*", false, true), {})
+    local d = store.update(rp, function(dd)
+      table.insert(dd.comments, mk(store, "N"))
+    end)
+    H.eq(ids(d), { "N" })
+    local bak = vim.fn.glob(jp .. ".corrupt-*", false, true)
+    H.eq(#bak, 1)
+    H.ok(bak[1]:match("%.corrupt%-%d%d%d%d%d%d%d%d%-%d%d%d%d%d%d$"), bak[1])
+    H.eq(H.read(bak[1]), garbage, "원본 바이트 보관")
+    H.eq(#notes, 1)
+    H.eq(notes[1].level, vim.log.levels.WARN)
+    H.ok(vim.startswith(notes[1].msg, "annot: ") and notes[1].msg:find(bak[1], 1, true), notes[1].msg)
+  end,
 }
