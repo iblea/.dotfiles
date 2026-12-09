@@ -13,6 +13,7 @@ processes="$(ps -aef)"
 
 for process_name in "${process_names[@]}" ; do
     # bash -c "echo -e \"${processes}\" | grep --color=always \"$process_name\" | grep -v \"grep --color.*always.*$process_name\""
-    echo -e "${processes}" | grep -a --color=always "$process_name" | grep -a -v "grep --color.*always.*$process_name"
+    # echo -e "${processes}" | grep -a --color=always "$process_name" | grep -a -v "grep --color.*always.*$process_name"
+    echo -e "${processes}" | grep -a --color=always "$process_name" | grep -a -v "/bin/bash $HOME/.dotfiles/bin/posix/psf"
 done
 
