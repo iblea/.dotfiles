@@ -60,16 +60,25 @@ local function run(opts)
     actions.notify(sub .. ": not implemented", vim.log.levels.WARN)
     return
   end
-  -- send/list는 선택 인자만 전달
-  if sub == "send" then
-    actions.send(opts.fargs[2])
+  -- send 대상은 하나만 (여러 개면 어느 pane인지 모호)
+  if sub == "send" and #opts.fargs > 2 then
+    actions.notify("사용법: :Annot send [target]", vim.log.levels.WARN)
     return
   end
-  if sub == "list" then
-    actions.list(opts.fargs[2] == "all")
-    return
+  -- 하위 명령 에러는 traceback 대신 알림
+  local ok, err = pcall(function()
+    -- send/list는 선택 인자만 전달
+    if sub == "send" then
+      actions.send(opts.fargs[2])
+    elseif sub == "list" then
+      actions.list(opts.fargs[2] == "all")
+    else
+      actions[sub](opts)
+    end
+  end)
+  if not ok then
+    actions.notify((tostring(err):gsub("^annot: ", "")), vim.log.levels.ERROR)
   end
-  actions[sub](opts)
 end
 
 local function complete(arglead, cmdline)

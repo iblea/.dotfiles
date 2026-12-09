@@ -272,4 +272,38 @@ T.test_add_rejected_after_reload = function()
   H.eq(comments(t)[1].body, "수정 본문")
 end
 
+-- :Annot send 대상 인자 2개 이상: 사용법 안내, send 미호출
+T.test_send_extra_args_rejected = function()
+  local t = setup()
+  local actions = require("annot.actions")
+  local got = {}
+  actions.send = function(target)
+    got[#got + 1] = target
+  end
+  vim.cmd("Annot send 2 1")
+  H.eq(#got, 0)
+  H.ok(has_note(t, vim.log.levels.WARN, "send [target]"), vim.inspect(t.notes))
+  -- 대상 하나는 그대로 전달
+  vim.cmd("Annot send 2.1")
+  H.eq(got, { "2.1" })
+end
+
+-- 하위 명령 에러: Lua traceback 대신 "annot: " 접두 ERROR 알림
+T.test_dispatch_error_notified = function()
+  local t = setup()
+  local actions = require("annot.actions")
+  actions.toggle = function()
+    error("boom", 0)
+  end
+  local ok, err = pcall(vim.cmd, "Annot toggle")
+  H.ok(ok, "에러 전파 없음: " .. tostring(err))
+  H.eq(t.notes[#t.notes], { msg = "annot: boom", level = vim.log.levels.ERROR })
+  -- 이미 annot: 접두가 있는 메시지는 접두 중복 없음
+  actions.toggle = function()
+    error("annot: 추적할 수 없는 버퍼", 0)
+  end
+  vim.cmd("Annot toggle")
+  H.eq(t.notes[#t.notes], { msg = "annot: 추적할 수 없는 버퍼", level = vim.log.levels.ERROR })
+end
+
 return T
