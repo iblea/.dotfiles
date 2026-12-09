@@ -370,4 +370,15 @@ return {
     H.eq(v[1].range, L(3))
     H.eq(vim.api.nvim_buf_get_lines(t.buf, 2, 3, false)[1], "target")
   end,
+
+  -- NUL 바이트 포함 파일: 코멘트 추가 가능, 재로드 후 같은 해시로 유지
+  test_nul_byte_file = function()
+    local t = setup("a\0b\nline 2\n")
+    local ok, err = pcall(t.track.add, t.buf, L(2), "nul")
+    H.ok(ok, tostring(err))
+    H.ok(t.store.read(t.rp).file_hash, "file_hash 기록")
+    reload(t)
+    H.eq(t.store.read(t.rp).comments[1].status, "pending")
+    H.eq(#t.track.visible(t.buf), 1)
+  end,
 }

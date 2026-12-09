@@ -37,12 +37,13 @@ local function read_bytes(path)
   return data
 end
 
+-- 디스크 바이트 해시 (NUL 포함 시 sha256() E976 회피 위해 모든 파일을 base64 후 해시)
 function M.file_hash(realpath)
   local data = read_bytes(realpath)
   if not data then
     return nil
   end
-  return vim.fn.sha256(data)
+  return vim.fn.sha256(vim.base64.encode(data))
 end
 
 -- JSON 없음: nil, 디코드 불가: nil, "corrupt"
