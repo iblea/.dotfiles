@@ -143,7 +143,7 @@ Plannotator처럼 문서/코드를 읽으면서 특정 부분에 코멘트를 �
 {
   "version": 1,
   "path": "/abs/real/path/plan.md",
-  "file_hash": "<sha256 of file content>",
+  "file_hash": "<sha256 of base64(file bytes)>",
   "comments": [
     {
       "id": "<랜덤 id>",
