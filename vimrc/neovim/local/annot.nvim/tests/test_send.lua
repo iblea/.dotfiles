@@ -32,7 +32,7 @@ local function with_env(opts, fn)
     end
     vim.ui.input = function(o, cb)
       t.inputs[#t.inputs + 1] = o
-      cb(t.input_reply)
+      cb(t.use_default and o.default or t.input_reply)
     end
     vim.notify = function(msg, level)
       t.notes[#t.notes + 1] = { msg = msg, level = level }
@@ -182,6 +182,33 @@ T.test_send_no_tmux = function()
     H.eq(H.read(t.srv.out) or "", "")
     H.eq(#ls(t.cfg.state_dir .. "/out"), 0)
     H.eq(t.data().comments[1].status, "pending")
+  end)
+end
+
+T.test_send_default_other_session = function()
+  with_env(nil, function(t)
+    local out3 = vim.fn.tempname()
+    local pane3 = vim.trim((t.tmux.run({ "new-window", "-d", "-t", "=10:", "-P", "-F", "#{pane_id}", "cat > " .. out3 })))
+    H.ok(pane3:match("^%%%d+$"), "세션 10 pane 생성 실패: " .. pane3)
+    vim.wait(1000, function()
+      local i = t.tmux.describe(pane3)
+      return i and i.cmd:match("cat$")
+    end, 50)
+    local info = t.tmux.describe(pane3)
+    H.eq(info.session, "10")
+    t.tmux.last_pane = pane3
+    t.add(2, "첫째")
+    t.use_default = true
+    t.actions.send()
+    H.eq(#t.inputs, 1)
+    H.eq(t.inputs[1].default, info.label)
+    H.eq(t.tmux.resolve(t.inputs[1].default), pane3)
+    H.eq(#t.confirms, 0)
+    vim.wait(1500, function()
+      return (H.read(out3) or "") ~= ""
+    end, 50)
+    H.ok((H.read(out3) or ""):find("리뷰 코멘트", 1, true), "세션 10 pane에 도착 필요")
+    H.eq(t.tmux.last_pane, pane3)
   end)
 end
 

@@ -156,7 +156,9 @@ local function ask_target(target, cb)
   local last = tmux.last_pane
   local info = last and tmux.describe(last)
   if info and info.id == last then
-    opts.default = info.wp
+    -- 다른 세션 pane은 세션 포함 형식 (W.P는 nvim 세션 기준 해석)
+    local me = tmux.describe(vim.env.TMUX_PANE)
+    opts.default = (me and me.session_id == info.session_id) and info.wp or info.label
   end
   vim.ui.input(opts, cb)
 end
