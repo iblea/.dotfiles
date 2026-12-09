@@ -107,6 +107,33 @@ T.test_enter_archived_no_jump = function()
   keys("q")
 end
 
+-- <CR> 로 다른 파일을 여는 사이 보관된 코멘트(디스크 변경): 옛 JSON 줄로 이동하지 않고 안내
+T.test_enter_archived_during_edit_no_jump = function()
+  H.reset()
+  local path_a = mkfile("a.txt", { comment("c1", 4, "pending") })
+  local path_cur = mkfile("cur.txt", {})
+  H.open(path_cur)
+  local win = vim.api.nvim_get_current_win()
+  local notes = {}
+  vim.notify = function(msg, level)
+    notes[#notes + 1] = { msg = msg, level = level }
+  end
+  local r = require("annot.list").open({ all = true, origin_win = win })
+  -- 목록이 열린 뒤 a.txt 가 밖에서 바뀜 (크기 변경)
+  H.write(path_a, "x1\nx2\nx3\nx4\nx5\nx6\nx7\n")
+  keys("<CR>")
+  H.ok(not vim.api.nvim_win_is_valid(r.win), "목록 닫힘")
+  H.eq(vim.fn.fnamemodify(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win)), ":t"), "a.txt")
+  H.eq(vim.api.nvim_win_get_cursor(win)[1], 1, "옛 줄로 이동하지 않음")
+  local warned = false
+  for _, n in ipairs(notes) do
+    if n.level == vim.log.levels.WARN and n.msg:find("보관", 1, true) then
+      warned = true
+    end
+  end
+  H.ok(warned, vim.inspect(notes))
+end
+
 T.test_delete_key = function()
   local t = setup_one({ comment("c1", 2, "pending"), comment("c2", 4, "pending") })
   local r = require("annot.list").open({ all = false, origin_win = t.win })

@@ -137,16 +137,15 @@ local function jump(s)
     vim.cmd("edit " .. vim.fn.fnameescape(it.path))
   end
   local buf = api.nvim_win_get_buf(origin)
-  -- 추적 중이면 extmark 현재 위치 우선
-  local line, col = c.range.start_line, c.range.start_col or 0
+  -- 표시 중인 extmark 현재 위치로만 이동 (열면서 보관·미표시된 코멘트는 옛 JSON 줄로 이동하지 않음)
   for _, v in ipairs(track.visible(buf)) do
     if v.comment.id == c.id then
-      line, col = v.range.start_line, v.range.start_col or 0
-      break
+      local line = math.max(1, math.min(v.range.start_line, api.nvim_buf_line_count(buf)))
+      api.nvim_win_set_cursor(origin, { line, v.range.start_col or 0 })
+      return
     end
   end
-  line = math.max(1, math.min(line, api.nvim_buf_line_count(buf)))
-  api.nvim_win_set_cursor(origin, { line, col })
+  notify("코멘트가 보관되었거나(파일 변경) 표시 중이 아니라 이동 생략, list 에서 확인", vim.log.levels.WARN)
 end
 
 local function delete(s)
