@@ -9,8 +9,24 @@ local M = {}
 local api = vim.api
 local ns = api.nvim_create_namespace("annot_track")
 
--- 버퍼별 상태: { path = 실경로, data = FileData|nil, marks = { [id] = extmark_id } }
+-- 버퍼별 상태: { path = 실경로, data = FileData|nil, marks = { [id] = extmark_id },
+--   stat = 버퍼 내용이 디스크와 일치하던 시점의 파일 stat }
 local state = {}
+
+-- 파일 stat 요약 (mtime + 크기), 파일 없으면 nil
+local function stat_of(path)
+  local s = vim.uv.fs_stat(path)
+  return s and ("%d:%d:%d"):format(s.mtime.sec, s.mtime.nsec, s.size) or nil
+end
+
+-- 버퍼 위치를 디스크 기준으로 믿을 수 없음: 미저장 수정 또는 로드/저장 이후 디스크 변경(재로드 전)
+local function untrusted(bufnr, st)
+  if vim.bo[bufnr].modified then
+    return true
+  end
+  local cur = stat_of(st.path)
+  return cur == nil or cur ~= st.stat
+end
 
 local function line_text(bufnr, lnum)
   return api.nvim_buf_get_lines(bufnr, lnum - 1, lnum, false)[1]
@@ -145,7 +161,8 @@ function M.attach(bufnr)
   if not path then
     return
   end
-  local st = { path = path, marks = {} }
+  -- 해시 계산 전 stat 기록 (사이 변경은 다음 add에서 dirty 처리)
+  local st = { path = path, marks = {}, stat = stat_of(path) }
   state[bufnr] = st
   -- JSON 없으면 해시 계산 없이 추적만
   local data = store.read(path)
@@ -196,6 +213,8 @@ function M.on_write(bufnr)
   if vim.bo[bufnr].modified then
     return
   end
+  -- 저장 직후 버퍼 = 디스크: stat 갱신
+  st.stat = stat_of(st.path)
   -- JSON 없음: 해시 계산 생략, 표시 정리
   if not vim.uv.fs_stat(store.json_path(st.path)) then
     sync(bufnr, st, nil)
@@ -302,7 +321,7 @@ function M.add(bufnr, range, body)
     context = context.get(bufnr, r),
     body = body,
     status = "pending",
-    dirty = vim.bo[bufnr].modified,
+    dirty = untrusted(bufnr, st),
     created_at = now,
     updated_at = now,
   }
@@ -351,7 +370,7 @@ function M.reattach(bufnr, id, line)
   local st = ensure(bufnr)
   local r = { start_line = line, end_line = line }
   local quote, ctx = quote_of(bufnr, r), context.get(bufnr, r)
-  local dirty = vim.bo[bufnr].modified
+  local dirty = untrusted(bufnr, st)
   local target
   local data = commit(bufnr, st, function(d)
     target = find(d, id)

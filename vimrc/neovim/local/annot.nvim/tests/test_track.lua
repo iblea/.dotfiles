@@ -277,6 +277,43 @@ return {
     H.eq(#t.track.visible(t.buf), 0)
   end,
 
+  -- 디스크가 외부 변경된(재로드 전) 버퍼에 첫 코멘트: dirty → 재로드 시 보관
+  test_stale_buffer_first_comment_dirty = function()
+    local t = setup()
+    -- 크기 변경으로 stat 차이 보장
+    H.write(t.path, "ins1\nins2\nins3\n" .. table.concat(LINES, "\n") .. "\n")
+    local c = t.track.add(t.buf, L(5), "stale")
+    H.eq(by_id(t, c.id).dirty, true)
+    reload(t)
+    H.eq(by_id(t, c.id).status, "archived")
+    H.eq(#t.track.visible(t.buf), 0)
+    -- reattach도 같은 판정
+    H.write(t.path, "x\n" .. table.concat(LINES, "\n") .. "\n")
+    t.track.reattach(t.buf, c.id, 2)
+    H.eq(by_id(t, c.id).dirty, true)
+  end,
+
+  -- 다른 인스턴스가 저장하며 file_hash 갱신, 이 버퍼는 재로드 전: dirty → 재로드 시 보관
+  test_stale_buffer_other_instance_saved_dirty = function()
+    local t = setup()
+    local keep = t.track.add(t.buf, L(1), "keep")
+    H.write(t.path, "ins1\nins2\nins3\n" .. table.concat(LINES, "\n") .. "\n")
+    t.store.update(t.rp, function(d)
+      d.file_hash = t.store.file_hash(t.rp)
+      for _, c in ipairs(d.comments) do
+        c.range = L(4)
+      end
+    end)
+    local c = t.track.add(t.buf, L(5), "stale")
+    H.eq(by_id(t, c.id).dirty, true)
+    reload(t)
+    H.eq(by_id(t, c.id).status, "archived")
+    local v = t.track.visible(t.buf)
+    H.eq(#v, 1)
+    H.eq(v[1].comment.id, keep.id)
+    H.eq(v[1].range, L(4))
+  end,
+
   -- 범위 끝 줄 삭제·바로 아래 줄 추가·끝의 빈 줄이 범위를 틀리게 만들지 않음
   test_tail_edits_keep_range = function()
     local t = setup("a1\na2\na3\na4\na5\n\na7\na8\na9\na10\n")
