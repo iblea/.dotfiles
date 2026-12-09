@@ -1,0 +1,90 @@
+local H = require("tests.helpers")
+
+local has_tmux = vim.fn.executable("tmux") == 1
+
+-- 격리 서버 + 반드시 정리
+local function with_server(fn)
+  if not has_tmux then
+    return
+  end
+  H.reset()
+  local srv = H.tmux_server()
+  local ok, err = pcall(fn, srv, require("annot.tmux"))
+  srv.kill()
+  if not ok then
+    error(err, 0)
+  end
+end
+
+local T = {}
+
+T.test_resolve_forms = function()
+  with_server(function(s, tmux)
+    local a = tmux.describe(s.agent)
+    local sh = tmux.describe(s.shell)
+    H.ok(a and sh, "describe 실패")
+    H.eq(tmux.resolve(s.agent), s.agent)
+    H.eq(tmux.resolve("." .. a.pane_index), s.agent)
+    H.eq(tmux.resolve(a.window_index .. "." .. a.pane_index), s.agent)
+    H.eq(tmux.resolve(a.session .. ":" .. a.window_index .. "." .. a.pane_index), s.agent)
+    H.eq(tmux.resolve(tostring(sh.window_index)), s.shell)
+  end)
+end
+
+T.test_resolve_missing_target = function()
+  with_server(function(s, tmux)
+    local a = tmux.describe(s.agent)
+    for _, input in ipairs({ a.window_index .. ".9", "99", ".9", "%9999", "abc" }) do
+      local id, err = tmux.resolve(input)
+      H.eq(id, nil, input)
+      H.ok(type(err) == "string" and err ~= "", "에러 문자열 없음: " .. input)
+    end
+  end)
+end
+
+T.test_validate = function()
+  with_server(function(s, tmux)
+    local ok = tmux.validate(s.agent)
+    H.eq(ok, true)
+    local ok2, why2 = tmux.validate(s.self)
+    H.eq(ok2, false)
+    H.ok(why2 and why2:find("자기 자신"), tostring(why2))
+    local ok3, why3 = tmux.validate(s.shell)
+    H.eq(ok3, false)
+    H.ok(why3 and why3:find("쉘"), tostring(why3))
+    local ok4 = tmux.validate("%9999")
+    H.eq(ok4, false)
+    tmux.run({ "copy-mode", "-t", s.agent })
+    local ok5, why5 = tmux.validate(s.agent)
+    H.eq(ok5, false)
+    H.ok(why5 and why5:find("copy"), tostring(why5))
+  end)
+end
+
+T.test_send = function()
+  with_server(function(s, tmux)
+    local text = "경로 /a b/c%.md"
+    local ok, err = tmux.send(s.agent, text)
+    H.ok(ok, tostring(err))
+    local good = vim.wait(2000, function()
+      return H.read(s.out) == text .. "\n"
+    end, 50)
+    H.ok(good, "out 불일치: " .. vim.inspect(H.read(s.out)))
+  end)
+end
+
+T.test_available = function()
+  H.reset()
+  local tmux = require("annot.tmux")
+  vim.env.TMUX = nil
+  vim.env.TMUX_PANE = nil
+  H.eq(tmux.available(), false)
+  vim.env.TMUX = "x"
+  H.eq(tmux.available(), false)
+  vim.env.TMUX_PANE = "%1"
+  H.eq(tmux.available(), true)
+  vim.env.TMUX = nil
+  vim.env.TMUX_PANE = nil
+end
+
+return T

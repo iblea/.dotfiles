@@ -1,6 +1,13 @@
 -- 테스트 공용 헬퍼
 local H = {}
 
+-- 이전 테스트가 덮어쓴 전역 함수 복원용 원본 보관 (최초 로드 시 1회)
+local orig = _G.__annot_test_orig
+if not orig then
+  orig = { notify = vim.notify, select = vim.ui.select, input = vim.ui.input }
+  _G.__annot_test_orig = orig
+end
+
 -- 임시 디렉토리 생성
 function H.tmpdir()
   local d = vim.fn.tempname()
@@ -27,6 +34,7 @@ end
 
 -- 버퍼 정리, annot 모듈 언로드, 격리 설정으로 재설정
 function H.reset(opts)
+  vim.notify, vim.ui.select, vim.ui.input = orig.notify, orig.select, orig.input
   vim.cmd("silent! %bwipeout!")
   for name in pairs(package.loaded) do
     if name == "annot" or name:match("^annot%.") then
@@ -39,6 +47,44 @@ function H.reset(opts)
   }, opts or {})
   require("annot").setup(cfg)
   return require("annot.config").get()
+end
+
+-- 격리 tmux 서버 생성 (self / agent(cat) / shell pane), 반드시 kill() 호출
+function H.tmux_server()
+  local name = "annot-test-" .. vim.fn.getpid()
+  local cmd = { "tmux", "-L", name }
+  local out = vim.fn.tempname()
+  local function t(args)
+    local full = vim.list_extend(vim.deepcopy(cmd), args)
+    local r = vim.system(full, { text = true, env = { TMUX_SRV = name } }):wait()
+    return vim.trim(r.stdout or ""), r.code, r.stderr
+  end
+  local srv = { cmd = cmd, out = out }
+  function srv.kill()
+    t({ "kill-server" })
+    vim.env.TMUX = nil
+    vim.env.TMUX_PANE = nil
+  end
+  local ok, err = pcall(function()
+    local full = { "tmux", "-L", name, "-f", "/dev/null", "new-session", "-d", "-x", "200", "-y", "50", "sleep 600" }
+    local r = vim.system(full, { text = true, env = { TMUX_SRV = name } }):wait()
+    assert(r.code == 0, "tmux new-session 실패: " .. (r.stderr or ""))
+    srv.self = t({ "list-panes", "-t", "0", "-F", "#{pane_id}" })
+    srv.agent = t({ "split-window", "-d", "-P", "-F", "#{pane_id}", "cat > " .. out })
+    srv.shell = t({ "new-window", "-d", "-P", "-F", "#{pane_id}", "sh" })
+    local ready = vim.wait(3000, function()
+      return t({ "display-message", "-p", "-t", srv.agent, "#{pane_current_command}" }):match("cat$") ~= nil
+    end, 50)
+    assert(ready, "agent pane이 cat 상태가 되지 않음")
+  end)
+  if not ok then
+    srv.kill()
+    error(err, 2)
+  end
+  require("annot.config").get().tmux_cmd = cmd
+  vim.env.TMUX = "annot-test"
+  vim.env.TMUX_PANE = srv.self
+  return srv
 end
 
 function H.open(path)
