@@ -7,6 +7,8 @@ M.defaults = {
   shells = { "sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "nu" },
   prose_filetypes = { "markdown", "text", "rst", "org", "tex", "asciidoc", "" },
   summary_width = 40,
+  quote_max_lines = 10,
+  quote_keep_lines = 5,
   enter_delay_ms = 150,
   send_template = "다음 파일의 리뷰 코멘트를 읽고 반영해: {path}",
 }
