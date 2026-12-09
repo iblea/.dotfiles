@@ -1,6 +1,9 @@
--- :Annot 하위 명령 동작 조립 (add / del / rm / toggle)
+-- :Annot 하위 명령 동작 조립 (add / del / send / rm / toggle)
+local config = require("annot.config")
+local export = require("annot.export")
 local render = require("annot.render")
 local store = require("annot.store")
+local tmux = require("annot.tmux")
 local track = require("annot.track")
 
 local M = {}
@@ -128,6 +131,114 @@ function M.del()
     if choice and api.nvim_buf_is_valid(bufnr) then
       track.delete(bufnr, choice.comment.id)
     end
+  end)
+end
+
+-- 전송 후보 (pending만, range는 현재 extmark 위치)
+local function pending_items(bufnr)
+  local list = {}
+  for _, it in ipairs(track.visible(bufnr)) do
+    if it.comment.status == "pending" then
+      local c = vim.deepcopy(it.comment)
+      c.range = it.range
+      list[#list + 1] = c
+    end
+  end
+  return list
+end
+
+-- 대상 입력 (인자 우선, 없으면 입력창) 후 callback(input) 호출
+local function ask_target(target, cb)
+  if target and target ~= "" then
+    return cb(target)
+  end
+  local opts = { prompt = "annot send (W | W.P | .P | %id): " }
+  local last = tmux.last_pane
+  local info = last and tmux.describe(last)
+  if info and info.id == last then
+    opts.default = info.wp
+  end
+  vim.ui.input(opts, cb)
+end
+
+-- 현재 파일의 pending 코멘트를 export 후 tmux pane에 전송 (spec 5.3)
+function M.send(target)
+  if not tmux.available() then
+    M.notify("tmux 안에서만 전송 가능 ($TMUX, $TMUX_PANE 필요)", vim.log.levels.ERROR)
+    return
+  end
+  local bufnr = current_file()
+  if not bufnr then
+    return
+  end
+  if #pending_items(bufnr) == 0 then
+    M.notify("보낼 pending 코멘트 없음")
+    return
+  end
+  if vim.bo[bufnr].modified then
+    if not M.confirm("저장하고 보낼까?") then
+      M.notify("취소")
+      return
+    end
+    vim.cmd("write")
+  end
+  ask_target(target, function(input)
+    if not input or vim.trim(input) == "" then
+      M.notify("취소")
+      return
+    end
+    local pane_id, err = tmux.resolve(input)
+    if not pane_id then
+      M.notify(err, vim.log.levels.ERROR)
+      return
+    end
+    local info = tmux.describe(pane_id)
+    if not info then
+      M.notify("pane 조회 실패: " .. pane_id, vim.log.levels.ERROR)
+      return
+    end
+    if pane_id ~= tmux.last_pane then
+      local msg = ("-> %s (%s, cmd=%s, cwd=%s) 로 보낼까?"):format(pane_id, info.label, info.cmd, info.cwd)
+      if not M.confirm(msg) then
+        M.notify("취소")
+        return
+      end
+    end
+    local ok, why = tmux.validate(pane_id)
+    if not ok then
+      M.notify("전송 거부: " .. why, vim.log.levels.ERROR)
+      return
+    end
+    -- 저장 후 상태 기준 재수집
+    local comments = pending_items(bufnr)
+    if #comments == 0 then
+      M.notify("보낼 pending 코멘트 없음")
+      return
+    end
+    local now = os.time()
+    local src = track.path(bufnr)
+    local content = export.build({
+      path = src,
+      filetype = vim.bo[bufnr].filetype,
+      comments = comments,
+    }, now)
+    local export_path = export.write(content, src, now)
+    -- 함수형 치환 (경로의 % 문자 보호)
+    local text = config.get().send_template:gsub("{path}", function()
+      return export_path
+    end)
+    local sent, send_err = tmux.send(pane_id, text)
+    if not sent then
+      M.notify("전송 실패: " .. send_err, vim.log.levels.ERROR)
+      return
+    end
+    local ids = {}
+    for _, c in ipairs(comments) do
+      ids[#ids + 1] = c.id
+    end
+    track.mark_sent(bufnr, ids, pane_id, export_path)
+    tmux.last_pane = pane_id
+    M.notify(("%s (%s) <- %s"):format(pane_id, info.label, export_path))
   end)
 end
 

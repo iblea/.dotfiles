@@ -60,6 +60,11 @@ local function run(opts)
     actions.notify(sub .. ": not implemented", vim.log.levels.WARN)
     return
   end
+  -- send는 선택 인자(대상)만 전달
+  if sub == "send" then
+    actions.send(opts.fargs[2])
+    return
+  end
   actions[sub](opts)
 end
 
