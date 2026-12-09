@@ -66,15 +66,17 @@ function M.resolve(input)
     return info.id
   end
   local self_pane = vim.env.TMUX_PANE
-  local want_w, want_p, target
+  local want_w, want_p, target, want_s
   local valid = input:match("^%.%d+$") or input:match("^%d+%.%d+$") or input:match("^%d+$")
     or input:match("^[^:]+:%d+%.%d+$")
   if not valid then
     return nil, "해석할 수 없는 대상: " .. input
   end
-  local s_w, s_p = input:match("^[^:]+:(%d+)%.(%d+)$")
+  local s_name, s_w, s_p = input:match("^([^:]+):(%d+)%.(%d+)$")
   if s_w then
-    want_w, want_p, target = tonumber(s_w), tonumber(s_p), input
+    want_w, want_p = tonumber(s_w), tonumber(s_p)
+    want_s = s_name
+    target = "=" .. input -- 세션 이름 정확 일치 (접두/패턴 일치 차단)
   else
     local me = self_pane and self_pane ~= "" and M.describe(self_pane)
     if not me then
@@ -94,6 +96,9 @@ function M.resolve(input)
   local info = M.describe(target)
   if not info then
     return nil, "pane 없음: " .. input
+  end
+  if want_s and info.session ~= want_s and info.session_id ~= want_s then
+    return nil, "세션 불일치 (tmux가 다른 세션을 반환): " .. input
   end
   if (want_w and info.window_index ~= want_w) or (want_p and info.pane_index ~= want_p) then
     return nil, "대상 불일치 (tmux가 다른 pane을 반환): " .. input

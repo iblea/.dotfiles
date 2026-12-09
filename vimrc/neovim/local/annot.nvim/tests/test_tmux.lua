@@ -42,6 +42,23 @@ T.test_resolve_missing_target = function()
   end)
 end
 
+T.test_resolve_exact_session = function()
+  with_server(function(s, tmux)
+    local a = tmux.describe(s.agent)
+    local me = tmux.describe(s.self)
+    local wp = me.window_index .. "." .. me.pane_index -- 추가 세션 "10" 에도 존재하는 번호
+    -- 추가 세션 "10" 이 있는 상태에서 접두 일치/패턴으로 다른 세션이 잡히면 안 됨
+    local other = "1"
+    for _, input in ipairs({ other .. ":" .. wp, other .. "*:" .. wp, "1*:" .. wp }) do
+      local id, err = tmux.resolve(input)
+      H.eq(id, nil, input)
+      H.ok(type(err) == "string" and err ~= "", "에러 문자열 없음: " .. input)
+    end
+    H.eq(tmux.resolve(a.session .. ":" .. wp), s.self)
+    H.eq(tmux.resolve(a.session_id .. ":" .. wp), s.self)
+  end)
+end
+
 T.test_validate = function()
   with_server(function(s, tmux)
     local ok = tmux.validate(s.agent)
