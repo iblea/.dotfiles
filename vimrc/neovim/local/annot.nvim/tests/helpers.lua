@@ -37,8 +37,8 @@ function H.reset(opts)
     state_dir = H.tmpdir(),
     tmux_cmd = { "tmux", "-L", "annot-test-guard-" .. vim.fn.getpid() },
   }, opts or {})
-  -- TODO(Task 7): require("annot").setup(cfg)
-  return require("annot.config").setup(cfg)
+  require("annot").setup(cfg)
+  return require("annot.config").get()
 end
 
 function H.open(path)
