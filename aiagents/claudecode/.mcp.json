@@ -38,24 +38,27 @@
       "command": "bun",
       "args": [
         "run",
-        "$HOME/src/opensource/automation-mcp/index.ts",
+        "${HOME}/src/opensource/automation-mcp/index.ts",
         "--stdio"
-      ]
+      ],
+	  "disabled": true
     },
 
 
     "sequential-thinking": {
       "command": "node",
       "args": [
-        "$HOME/.dotfiles/aiagents/claudecode/sequential-thinking-improved/dist/index.js"
-      ]
+        "${HOME}/.dotfiles/aiagents/claudecode/sequential-thinking-improved/dist/index.js"
+      ],
+	  "disabled": true
     },
     "github": {
       "type": "http",
       "url": "https://api.githubcopilot.com/mcp",
       "headers": {
         "Authorization": "GITHUB PATH"
-      }
+      },
+	  "disabled": true
     }
   },
 
@@ -64,6 +67,7 @@
   "disabledMcpServers": [
     "playwright",
     "hwp-mcp",
+    "sequential-thinking",
     "github",
     "gitlab",
     "automation"
