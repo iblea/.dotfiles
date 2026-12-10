@@ -1,5 +1,11 @@
 #!/bin/bash
 
+if [ -z "$(command -v pi)" ]; then
+    echo "pi is not installed"
+    echo "curl -fsSL https://pi.dev/install.sh | sh"
+    exit 1
+fi
+
 PI_OPT=""
 DEFAULT_EDITOR="vi"
 export PI_ALIAS_FILE="$HOME/.dotfiles/.aliases"
@@ -16,6 +22,15 @@ if [ $# -eq 1 ]; then
         pi --version
         exit $?
     fi
+elif [ $# -ge 1 ]; then
+    if [[ "$1" = "update" ]] || [[ "$1" = "--update" ]] || [[ "$1" = "upgrade" ]] || [[ "$1" = "--upgrade" ]]; then
+        if [[ "$2" = "-e" ]] || [[ "$2" = "--extensions" ]]; then
+            pi update --extensions
+        else
+            pi update
+        fi
+        exit $?
+    fi
 fi
 
 OTHER_OPTS=()
@@ -24,7 +39,10 @@ for (( i=1; i<=$#; i++ )); do
 
     opt="${!i}"
 
-    if [[ "$opt" = "-c" ]] || [[ "$opt" = "--continue" ]]; then
+    if [[ "${opt}" = "cc" ]] || [[ "${opt}" = "-cc" ]]; then
+        clear;clear
+        set -- "${@:1:i-1}" "${@:i+1}"
+    elif [[ "$opt" = "-c" ]] || [[ "$opt" = "--continue" ]]; then
         j=i
         OTHER_OPTS+=("-c")
     elif [[ "$opt" = "-r" ]] || [[ "$opt" = "--resume" ]]; then
@@ -94,6 +112,59 @@ unset ANTHROPIC_API_KEY
 unset OPENAI_API_KEY
 unset GEMINI_API_KEY
 
-# codex $@
+
+# tmux 명령 문자열용 인자 이스케이프 (인자 없으면 빈 값)
+_QUOTED_ARGS=""
+if [ $# -gt 0 ]; then
+    _QUOTED_ARGS=$(printf '%q ' "$@")
+fi
+
+# 고유한 세션 이름 생성 (타임스탬프 + 프로세스 ID)
+SESSION_NAME="piagent_$(date +%s)_$$"
+TMUX_CONF="$HOME/.dotfiles/tmux/tmux.aiagent.conf"
+export AIAGENTCODE="PIAgent"
+
+# export NODE_OPTIONS="--tls-keylog=$HOME/sslkeylog.log"
+
+if [ -z "$TMUX" ]; then
+    if [ -n "$SSH_CONNECTION" ]; then
+        printf '\033]2;__AIDM_SWAP_WIN1__\033\\'
+        sleep 0.3
+        printf '\033]2;@ %s\033\\' "$AIAGENTCODE"
+        export EDITOR="$EDITOR"
+        pi ${OTHER_OPTS[@]}
+        _ret=$?
+        printf '\033]2;__AIDM_CLEANUP__\033\\'
+        exit $_ret
+    fi
+    pi ${OTHER_OPTS[@]}
+    exit $?
+fi
+
+
+# SSH 환경에서 로컬 tmux 윈도우 이동 트리거
+# OSC escape sequence로 pane title을 변경하여 로컬 tmux hook을 트리거
+# SSH 환경 (로컬 tmux 밖): tmux 생성 없이 cld 직접 실행
+if [ -n "$SSH_CONNECTION" ] && [ -z "$TMUX" ]; then
+    printf '\033]2;__AIDM_SWAP_WIN1__\033\\'
+    sleep 0.3
+    printf '\033]2;@ %s\033\\' "$AIAGENTCODE"
+    export EDITOR="$EDITOR"
+    pi ${OTHER_OPTS[@]}
+    _ret=$?
+    printf '\033]2;__AIDM_CLEANUP__\033\\'
+    exit $_ret
+fi
+
+if [ "$TERM_VSCODE" = "1" ]; then
+    printf '\ePtmux;\e\e]633;P;Cwd=%s\a\e\\' "$PWD"
+fi
+
+export EDITOR="$EDITOR";
+tmux set-option -p @is_aiagent_code 1 2>/dev/null
+
 pi ${OTHER_OPTS[@]}
+_ret=$?
+tmux set-option -pu @is_aiagent_code 2>/dev/null
+exit $_ret
 
