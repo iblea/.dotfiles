@@ -40,7 +40,7 @@ fi
 
 echo "This script overwrite agnets file."
 echo "so backup your file first if needed."
-echo "WARNING: ~/.claude/ , ~/.gemini 와 같이 에이전트 설정 경로에 위치한 상태에서 프롬프트를 실행시키십시오."
+echo "WARNING: ~/.claude/ , ~/.antigravity 와 같이 에이전트 설정 경로에 위치한 상태에서 프롬프트를 실행시키십시오."
 printf "continue? (y/n): "
 stty -echo -icanon 2>/dev/null
 answer=$(dd bs=1 count=1 2>/dev/null)
@@ -71,8 +71,10 @@ function overwrite_agentfile() {
   ln -s "$dotfilespath"/"$dotfiles_org" "$overwrite"
 }
 
-overwrite_agentfile "AGENTS.md" "${linking_name}"
-overwrite_agentfile "global_prompt.md"
+# overwrite_agentfile "AGENTS.md" "${linking_name}"
+# overwrite_agentfile "global_prompt.md"
+overwrite_agentfile "global_prompt.md" "${linking_name}"
+
 # overwrite_agentfile "external_userdefined_command.md"
 
 echo "done."

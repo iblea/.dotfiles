@@ -22,9 +22,7 @@ WEBSOCKET_SRV=0
 
 WORKING_DIR="$HOME/.antigravity"
 WORKING_DATA_DIR="cli"
-if [ -z "$WORKING_GEMINI_CUSTOM_DIR" ] && [ -z "$WORKING_GEMINI_CUSTOM_DATA_DIR" ]; then
-    WORKING_DIR_OPTS+=("--gemini_dir" "$WORKING_DIR" "--app_data_dir" "$WORKING_DATA_DIR")
-fi
+WORKING_DIR_OPTS+=("--gemini_dir" "$WORKING_DIR" "--app_data_dir" "$WORKING_DATA_DIR")
 WORKING_GEMINI_CUSTOM_DIR=""
 WORKING_GEMINI_CUSTOM_DATA_DIR=""
 BIN_PATH="$HOME/.local/bin/agy"
@@ -43,20 +41,20 @@ fi
 
 if [ $# -eq 1 ]; then
     if [[ "$1" = "-h" ]] || [[ "$1" = "--help" ]]; then
-        $BIN_PATH ${MODEL_OPTS[@]} --help
+        $BIN_PATH ${WORKING_DIR_OPTS[@]} --help
         exit $?
     elif [[ "$1" = "update" ]] || [[ "$1" = "--update" ]] || [[ "$1" = "upgrade" ]] || [[ "$1" = "--upgrade" ]]; then
-        $BIN_PATH ${MODEL_OPTS[@]} update
+        $BIN_PATH ${WORKING_DIR_OPTS[@]} update
         exit $?
     elif [[ "$1" = "-v" ]] || [[ "$1" = "-V" ]] || [[ "$1" = "version" ]] || [[ "$1" = "--version" ]]; then
-        $BIN_PATH ${MODEL_OPTS[@]} --version
+        $BIN_PATH ${WORKING_DIR_OPTS[@]} --version
         exit $?
     elif [[ "$1" = "changelog" ]] || [[ "$1" = "ch" ]] || [[ "$1" = "-ch" ]] || [[ "$1" = "--changelog" ]]; then
         echo "https://github.com/google-antigravity/antigravity-cli/blob/main/CHANGELOG.md"
         exit 0
     elif [[ "$1" = "list" ]] || [[ "$1" = "-l" ]]; then
         echo "agy conversations list"
-        $BIN_PATH ${MODEL_OPTS[@]} conversations list
+        $BIN_PATH ${WORKING_DIR_OPTS[@]} conversations list
         exit 0
     elif [[ "$1" = "-ar" ]]; then
         # curpath=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
@@ -74,13 +72,11 @@ for (( i=1; i<=$#; i++ )); do
         clear;clear
         set -- "${@:1:i-1}" "${@:i+1}"
     elif [[ "$opt" = "--dan" ]] || [[ "$opt" = "-d" ]] || [[ "$opt" = "dan" ]] || [[ "$opt" = "-y" ]] || [[ "$opt" = "--yolo" ]] || [[ "$opt" = "yolo" ]]; then
-        OTHER_OPTS+=("--yolo")
+        OTHER_OPTS+=("--dangerously-skip-permissions")
     elif [[ "$opt" = "-r" ]]; then
         echo "agy conversations list"
         $BIN_PATH ${MODEL_OPTS[@]} conversations list
         OTHER_OPTS+=('-r')
-    elif [ "$arg" = "-a" ]|| [ "$arg" = "--all" ]; then
-        OTHER_OPTS+=("--include-directories" "/")
     elif [[ "${opt}" = "--cd" ]] || [[ "${opt}" = "-cd" ]] || [[ "${opt}" = "cd" ]]; then
         ((i++))
         if [ $i -gt $# ]; then
@@ -124,7 +120,7 @@ done
 if [ -n "$WORKING_GEMINI_CUSTOM_DIR" ] && [ ! -n "$WORKING_GEMINI_CUSTOM_DATA_DIR" ]; then
     WORKING_DIR_OPTS=()
     if [ -n "$WORKING_GEMINI_CUSTOM_DIR" ]; then
-        WORKING_DIR_OPTS+=("--gemini_dir" "$WORKING_DIR")
+        WORKING_DIR_OPTS+=("--gemini_dir" "$WORKING_GEMINI_CUSTOM_DIR")
     fi
     if [ -n "$WORKING_GEMINI_CUSTOM_DATA_DIR" ]; then
         WORKING_DIR_OPTS+=("--app_data_dir" "$WORKING_GEMINI_CUSTOM_DATA_DIR")
@@ -218,6 +214,4 @@ $BIN_PATH "${WORKING_DIR_OPTS[@]}" "${OTHER_OPTS[@]}"
 _ret=$?
 tmux set-option -pu @is_aiagent_code 2>/dev/null
 exit $_ret
-
-$BIN_PATH ${MODEL_OPTS[@]} ${OTHER_OPTS[@]}
 

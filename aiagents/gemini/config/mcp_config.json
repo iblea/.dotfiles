@@ -1,0 +1,49 @@
+{
+  "mcpServers": {
+    "context7": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "exec npx -y @upstash/context7-mcp --api-key \"$API_KEY\""
+      ]
+    },
+    "sequential-thinking": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "exec node \"/Users/iblea/.dotfiles/aiagents/claudecode/sequential-thinking-improved/dist/index.js\""
+      ],
+      "disabled": true
+    },
+    "playwright": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "exec npx -y @playwright/mcp@latest --executable-path=\"$CHROME_PATH\""
+      ],
+      "disabled": true
+    },
+    "gitlab": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@zereight/mcp-gitlab"
+      ],
+      "env": {
+        "GITLAB_PERSONAL_ACCESS_TOKEN": "TOKEN",
+        "GITLAB_API_URL": "https://URL/api/v4/",
+        "NODE_TLS_REJECT_UNAUTHORIZED": "0"
+      },
+      "disabled": true
+    },
+    "automation": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "exec bun run \"$HOME/src/opensource/automation-mcp/index.ts\" --stdio"
+      ],
+      "disabled": true
+    }
+  }
+}
+

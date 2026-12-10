@@ -1,0 +1,8 @@
+{
+  "model": "Gemini 4 Hydrogen (XHigh)",
+  "statusLine": {
+    "type": "command",
+    "command": "~/.dotfiles/aiagents/gemini/statusline-command.sh"
+  },
+  "trustedWorkspaces": [ ]
+}

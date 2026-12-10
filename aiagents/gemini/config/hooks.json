@@ -1,0 +1,11 @@
+{
+  "global-prompt": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "~/.dotfiles/aiagents/gemini/inject_global_prompt.py",
+        "timeout": 10
+      }
+    ]
+  }
+}
