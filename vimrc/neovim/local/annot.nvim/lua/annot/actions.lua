@@ -309,6 +309,85 @@ function M.list(all)
   list.open({ all = all, origin_win = origin })
 end
 
+-- 팝업 헤더 (상태 기호, 범위, 전송 정보, context)
+local function show_header(it)
+  local c = it.comment
+  local head
+  if c.status == "sent" then
+    local when = ""
+    local y, mo, d, h, mi, se = (c.sent_at or ""):match("^(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)Z$")
+    if y then
+      -- UTC 저장 시각 -> 로컬 표시
+      local utc = os.time({ year = y, month = mo, day = d, hour = h, min = mi, sec = se })
+      local off = os.time(os.date("*t", utc)) - os.time(os.date("!*t", utc))
+      when = os.date("%m-%d %H:%M", utc + off)
+    end
+    head = ("○ 전송됨 → %s · %s"):format(c.sent_to or "?", when)
+  else
+    head = "● 미전송"
+  end
+  head = head .. " · " .. export.label(it.range)
+  if c.context and c.context ~= "" then
+    head = head .. " · " .. export.context_text(c.context)
+  end
+  return head
+end
+
+-- 커서 줄 코멘트 전문 팝업 (gitsigns blame_line 방식, 재호출 시 float 포커스)
+function M.show(opts)
+  local focus = not (opts and opts.focus == false)
+  local bufnr = api.nvim_get_current_buf()
+  local ok, why = M.is_real_file(bufnr)
+  if not ok then
+    M.notify(why, vim.log.levels.WARN)
+    return
+  end
+  if not track.path(bufnr) then
+    track.attach(bufnr)
+  end
+  local items = track.find_at(bufnr, api.nvim_win_get_cursor(0)[1])
+  if #items == 0 then
+    M.notify("코멘트 없음")
+    return
+  end
+  local ft = vim.bo[bufnr].filetype
+  local lines = {}
+  for i, it in ipairs(items) do
+    if i > 1 then
+      lines[#lines + 1] = "---"
+    end
+    lines[#lines + 1] = show_header(it)
+    vim.list_extend(lines, export.quote_block(it.comment.quote, ft))
+    lines[#lines + 1] = ""
+    vim.list_extend(lines, vim.split(it.comment.body, "\n", { plain = true }))
+  end
+  vim.lsp.util.open_floating_preview(lines, "markdown", {
+    focus_id = "annot_show",
+    border = "rounded",
+    title = " annot ",
+    max_width = math.min(80, vim.o.columns - 4),
+    focus = focus,
+  })
+end
+
+-- CursorHold 자동 표시 (코멘트 없음·열린 팝업 있음이면 무시)
+function M.show_on_hold()
+  local bufnr = api.nvim_get_current_buf()
+  if not M.is_real_file(bufnr) then
+    return
+  end
+  if not track.path(bufnr) or #track.find_at(bufnr, api.nvim_win_get_cursor(0)[1]) == 0 then
+    return
+  end
+  -- vim.lsp.util이 float 창에 기록하는 focus_id 변수로 열린 팝업 판정
+  for _, win in ipairs(api.nvim_list_wins()) do
+    if vim.w[win].annot_show then
+      return
+    end
+  end
+  M.show({ focus = false })
+end
+
 function M.toggle()
   render.expanded = not render.expanded
   track.redraw_all()

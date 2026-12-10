@@ -11,6 +11,8 @@ M.defaults = {
   summary_width = 40,
   quote_max_lines = 10,
   quote_keep_lines = 5,
+  -- CursorHold 시 커서 줄 코멘트 팝업 자동 표시
+  show_on_hold = false,
   enter_delay_ms = 150,
   send_template = "다음 파일의 리뷰 코멘트를 읽고 반영해: {path}",
 }

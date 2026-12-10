@@ -46,7 +46,7 @@ local function attachable(bufnr)
 end
 
 -- 하위 명령 이름 (완성 순서)
-local SUBCOMMANDS = { "add", "del", "send", "rm", "toggle", "list" }
+local SUBCOMMANDS = { "add", "del", "send", "rm", "toggle", "list", "show" }
 
 -- 하위 명령 실행: actions 모듈에 동작이 없으면 미구현 안내
 local function run(opts)
@@ -129,6 +129,16 @@ function M.setup(opts)
     callback = function(args)
       stop_timer(args.buf)
       track.detach(args.buf)
+    end,
+  })
+  -- 커서 줄 코멘트 팝업 자동 표시 (show_on_hold 활성 시)
+  api.nvim_create_autocmd("CursorHold", {
+    group = group,
+    callback = function(args)
+      if not config.get().show_on_hold or not attachable(args.buf) or args.buf ~= api.nvim_get_current_buf() then
+        return
+      end
+      require("annot.actions").show_on_hold()
     end,
   })
   api.nvim_create_autocmd("ColorScheme", {
