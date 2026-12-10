@@ -1,5 +1,14 @@
 #!/bin/bash
 
+
+if [ -z "$(command -v codex)" ]; then
+    echo "codex is not installed"
+    echo "curl -fsSL https://chatgpt.com/codex/install.sh | sh -"
+    echo "npm install -g @openai/codex"
+    echo "brew install --cask codex"
+    exit 1
+fi
+
 # codex --search $@
 # ~/.codex/config.toml
 # [tools]
@@ -40,6 +49,9 @@ for (( i=1; i<=$#; i++ )); do
         else
             OTHER_OPTS+=("resume" "--last")
         fi
+    elif [[ "${opt}" = "cc" ]] || [[ "${opt}" = "-cc" ]]; then
+        clear;clear
+        set -- "${@:1:i-1}" "${@:i+1}"
     elif [[ "$opt" = "-r" ]] || [[ "$opt" = "--resume" ]]; then
         OTHER_OPTS+=("resume")
     elif [[ "$opt" = "--dan" ]] || [[ "$opt" = "-d" ]] || [[ "$opt" = "dan" ]] || [[ "$opt" = "-y" ]] || [[ "$opt" = "--yolo" ]] || [[ "$opt" = "yolo" ]]; then
@@ -107,6 +119,57 @@ unset GEMINI_API_KEY
 
 OTHER_OPTS+=("--search" "--approve-for-me" "--no-daemon")
 
-# codex $@
-codex ${OTHER_OPTS[@]}
+# tmux 명령 문자열용 인자 이스케이프 (인자 없으면 빈 값)
+_QUOTED_ARGS=""
+if [ $# -gt 0 ]; then
+    _QUOTED_ARGS=$(printf '%q ' "$@")
+fi
+
+# 고유한 세션 이름 생성 (타임스탬프 + 프로세스 ID)
+SESSION_NAME="codex_$(date +%s)_$$"
+TMUX_CONF="$HOME/.dotfiles/tmux/tmux.aiagent.conf"
+export AIAGENTCODE="Codex"
+
+# export NODE_OPTIONS="--tls-keylog=$HOME/sslkeylog.log"
+
+if [ -z "$TMUX" ]; then
+    if [ -n "$SSH_CONNECTION" ]; then
+        printf '\033]2;__AIDM_SWAP_WIN1__\033\\'
+        sleep 0.3
+        printf '\033]2;@ %s\033\\' "$AIAGENTCODE"
+        export EDITOR="$EDITOR"
+        codex "${OTHER_OPTS[@]}"
+        _ret=$?
+        printf '\033]2;__AIDM_CLEANUP__\033\\'
+        exit $_ret
+    fi
+    codex "${OTHER_OPTS[@]}"
+    exit $?
+fi
+
+# SSH 환경에서 로컬 tmux 윈도우 이동 트리거
+# OSC escape sequence로 pane title을 변경하여 로컬 tmux hook을 트리거
+# SSH 환경 (로컬 tmux 밖): tmux 생성 없이 cld 직접 실행
+if [ -n "$SSH_CONNECTION" ] && [ -z "$TMUX" ]; then
+    printf '\033]2;__AIDM_SWAP_WIN1__\033\\'
+    sleep 0.3
+    printf '\033]2;@ %s\033\\' "$AIAGENTCODE"
+    export EDITOR="$EDITOR"
+    codex "${OTHER_OPTS[@]}"
+    _ret=$?
+    printf '\033]2;__AIDM_CLEANUP__\033\\'
+    exit $_ret
+fi
+
+if [ "$TERM_VSCODE" = "1" ]; then
+    printf '\ePtmux;\e\e]633;P;Cwd=%s\a\e\\' "$PWD"
+fi
+
+export EDITOR="$EDITOR";
+tmux set-option -p @is_aiagent_code 1 2>/dev/null
+
+codex "${OTHER_OPTS[@]}"
+_ret=$?
+tmux set-option -pu @is_aiagent_code 2>/dev/null
+exit $_ret
 

@@ -12,6 +12,7 @@ fi
 DEFAULT_EDITOR="vi"
 
 OTHER_OPTS=()
+WORKING_DIR_OPTS=()
 DANGEROUS_SKIP=0
 NVIM_IDE=0
 NON_INTERACTIVE=0
@@ -20,6 +21,12 @@ NON_INTERACTIVE_TYPE=0
 WEBSOCKET_SRV=0
 
 WORKING_DIR="$HOME/.antigravity"
+WORKING_DATA_DIR="cli"
+if [ -z "$WORKING_GEMINI_CUSTOM_DIR" ] && [ -z "$WORKING_GEMINI_CUSTOM_DATA_DIR" ]; then
+    WORKING_DIR_OPTS+=("--gemini_dir" "$WORKING_DIR" "--app_data_dir" "$WORKING_DATA_DIR")
+fi
+WORKING_GEMINI_CUSTOM_DIR=""
+WORKING_GEMINI_CUSTOM_DATA_DIR=""
 BIN_PATH="$HOME/.local/bin/agy"
 
 export SSLKEYLOGFILE=""
@@ -34,22 +41,22 @@ if [ -n "$VSCODE_INJECTION" ]; then
     WEBSOCKET_SRV=0
 fi
 
-if ! printenv GEMINI_CONFIG_DIR > /dev/null 2>&1; then
-    export GEMINI_CONFIG_DIR="$WORKING_DIR"
-fi
-
 if [ $# -eq 1 ]; then
     if [[ "$1" = "-h" ]] || [[ "$1" = "--help" ]]; then
-        $BIN_PATH --help
+        $BIN_PATH ${MODEL_OPTS[@]} --help
         exit $?
     elif [[ "$1" = "update" ]] || [[ "$1" = "--update" ]] || [[ "$1" = "upgrade" ]] || [[ "$1" = "--upgrade" ]]; then
-        $BIN_PATH update
+        $BIN_PATH ${MODEL_OPTS[@]} update
         exit $?
     elif [[ "$1" = "-v" ]] || [[ "$1" = "-V" ]] || [[ "$1" = "version" ]] || [[ "$1" = "--version" ]]; then
-        $BIN_PATH --version
+        $BIN_PATH ${MODEL_OPTS[@]} --version
         exit $?
     elif [[ "$1" = "changelog" ]] || [[ "$1" = "ch" ]] || [[ "$1" = "-ch" ]] || [[ "$1" = "--changelog" ]]; then
         echo "https://github.com/google-antigravity/antigravity-cli/blob/main/CHANGELOG.md"
+        exit 0
+    elif [[ "$1" = "list" ]] || [[ "$1" = "-l" ]]; then
+        echo "agy conversations list"
+        $BIN_PATH ${MODEL_OPTS[@]} conversations list
         exit 0
     elif [[ "$1" = "-ar" ]]; then
         # curpath=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
@@ -68,8 +75,10 @@ for (( i=1; i<=$#; i++ )); do
         set -- "${@:1:i-1}" "${@:i+1}"
     elif [[ "$opt" = "--dan" ]] || [[ "$opt" = "-d" ]] || [[ "$opt" = "dan" ]] || [[ "$opt" = "-y" ]] || [[ "$opt" = "--yolo" ]] || [[ "$opt" = "yolo" ]]; then
         OTHER_OPTS+=("--yolo")
-    elif [[ "${opt}" = "-c" ]] || [[ "${opt}" = "--continue" ]]; then
-        OTHER_OPTS+=("-r")
+    elif [[ "$opt" = "-r" ]]; then
+        echo "agy conversations list"
+        $BIN_PATH ${MODEL_OPTS[@]} conversations list
+        OTHER_OPTS+=('-r')
     elif [ "$arg" = "-a" ]|| [ "$arg" = "--all" ]; then
         OTHER_OPTS+=("--include-directories" "/")
     elif [[ "${opt}" = "--cd" ]] || [[ "${opt}" = "-cd" ]] || [[ "${opt}" = "cd" ]]; then
@@ -84,6 +93,14 @@ for (( i=1; i<=$#; i++ )); do
             exit 1
         fi
         cd "$opt"
+    elif [[ "${opt}" = "--gemini_dir" ]]; then
+        set -- "${@:1:i-1}" "${@:i+1}"
+        WORKING_GEMINI_CUSTOM_DIR="${!i}"
+        set -- "${@:1:i-1}" "${@:i+1}"
+    elif [[ "${opt}" = "--app_data_dir" ]]; then
+        set -- "${@:1:i-1}" "${@:i+1}"
+        WORKING_GEMINI_CUSTOM_DATA_DIR="${!i}"
+        set -- "${@:1:i-1}" "${@:i+1}"
     elif [[ "${opt}" = "vs" ]] || [[ "${opt}" = "-vs" ]] || [[ "${opt}" = "vsc" ]] || [[ "${opt}" = "-vsc" ]]; then
         if [ -n "$GIT_ASKPASS" ]; then
             export EDITOR="code"
@@ -104,14 +121,17 @@ for (( i=1; i<=$#; i++ )); do
 done
 
 
-
-
-# if [ "$TMUX_AIAGENT_IDE_NVIM" = "1" ]; then
-#     OTHER_OPTS+=("--ide")
-# fi
+if [ -n "$WORKING_GEMINI_CUSTOM_DIR" ] && [ ! -n "$WORKING_GEMINI_CUSTOM_DATA_DIR" ]; then
+    WORKING_DIR_OPTS=()
+    if [ -n "$WORKING_GEMINI_CUSTOM_DIR" ]; then
+        WORKING_DIR_OPTS+=("--gemini_dir" "$WORKING_DIR")
+    fi
+    if [ -n "$WORKING_GEMINI_CUSTOM_DATA_DIR" ]; then
+        WORKING_DIR_OPTS+=("--app_data_dir" "$WORKING_GEMINI_CUSTOM_DATA_DIR")
+    fi
+fi
 
 PROMPT_PATH=""
-
 if [ -z "$EDITOR" ]; then
     if [[ "$DEFAULT_EDITOR" = "code" ]]; then
         export EDITOR="code"
@@ -152,6 +172,7 @@ if [ ${#MODEL_OPTS[@]} -le 0 ]; then
     MODEL_OPTS+=("--model" "pro")
 fi
 
+echo "${OTHER_OPTS[@]}"
 
 # 고유한 세션 이름 생성 (타임스탬프 + 프로세스 ID)
 SESSION_NAME="gemini_$(date +%s)_$$"
@@ -163,12 +184,12 @@ if [ -z "$TMUX" ]; then
         sleep 0.3
         printf '\033]2;@ %s\033\\' "$AIAGENTCODE"
         export EDITOR="$EDITOR"
-        $BIN_PATH "${OTHER_OPTS[@]}"
+        $BIN_PATH "${WORKING_DIR_OPTS[@]}" "${OTHER_OPTS[@]}"
         _ret=$?
         printf '\033]2;__AIDM_CLEANUP__\033\\'
         exit $_ret
     fi
-    $BIN_PATH "${OTHER_OPTS[@]}"
+    $BIN_PATH "${WORKING_DIR_OPTS[@]}" "${OTHER_OPTS[@]}"
     exit $?
 fi
 
@@ -180,7 +201,7 @@ if [ -n "$SSH_CONNECTION" ] && [ -z "$TMUX" ]; then
     sleep 0.3
     printf '\033]2;@ %s\033\\' "$AIAGENTCODE"
     export EDITOR="$EDITOR"
-    $BIN_PATH "${OTHER_OPTS[@]}"
+    $BIN_PATH "${WORKING_DIR_OPTS[@]}" "${OTHER_OPTS[@]}"
     _ret=$?
     printf '\033]2;__AIDM_CLEANUP__\033\\'
     exit $_ret
@@ -193,7 +214,7 @@ fi
 export EDITOR="$EDITOR";
 tmux set-option -p @is_aiagent_code 1 2>/dev/null
 
-$BIN_PATH "${OTHER_OPTS[@]}"
+$BIN_PATH "${WORKING_DIR_OPTS[@]}" "${OTHER_OPTS[@]}"
 _ret=$?
 tmux set-option -pu @is_aiagent_code 2>/dev/null
 exit $_ret
