@@ -309,20 +309,29 @@ function M.list(all)
   list.open({ all = all, origin_win = origin })
 end
 
+-- UTC `YYYY-MM-DDTHH:MM:SSZ` -> 로컬 `MM-DD HH:MM` (형식 불일치 시 nil)
+function M.local_time(utc_str)
+  local y, mo, d, h, mi, se = (utc_str or ""):match("^(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)Z$")
+  if not y then
+    return nil
+  end
+  -- 필드를 로컬로 해석한 epoch에서 UTC 필드와의 차이만큼 보정 (DST는 해당 시각 기준)
+  local t = os.time({ year = y, month = mo, day = d, hour = h, min = mi, sec = se })
+  local ut = os.date("!*t", t)
+  ut.isdst = os.date("*t", t).isdst
+  return os.date("%m-%d %H:%M", t + os.difftime(t, os.time(ut)))
+end
+
 -- 팝업 헤더 (상태 기호, 범위, 전송 정보, context)
 local function show_header(it)
   local c = it.comment
   local head
   if c.status == "sent" then
-    local when = ""
-    local y, mo, d, h, mi, se = (c.sent_at or ""):match("^(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)Z$")
-    if y then
-      -- UTC 저장 시각 -> 로컬 표시
-      local utc = os.time({ year = y, month = mo, day = d, hour = h, min = mi, sec = se })
-      local off = os.time(os.date("*t", utc)) - os.time(os.date("!*t", utc))
-      when = os.date("%m-%d %H:%M", utc + off)
+    head = "○ 전송됨 → " .. (c.sent_to or "?")
+    local when = M.local_time(c.sent_at)
+    if when then
+      head = head .. " · " .. when
     end
-    head = ("○ 전송됨 → %s · %s"):format(c.sent_to or "?", when)
   else
     head = "● 미전송"
   end

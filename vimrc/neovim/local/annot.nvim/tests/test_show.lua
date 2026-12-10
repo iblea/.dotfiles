@@ -161,4 +161,38 @@ T.test_show_on_hold = function()
   H.eq(floats(), 0)
 end
 
+-- 자식 nvim에서 TZ를 지정해 local_time 실행
+local function local_time_in(tz, utc)
+  local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h")
+  local script = vim.fn.tempname() .. ".lua"
+  H.write(
+    script,
+    ('package.path = %q .. "/lua/?.lua;" .. %q .. "/lua/?/init.lua;" .. package.path\n'):format(root, root)
+      .. ('io.write(require("annot.actions").local_time(%q) or "nil")\n'):format(utc)
+  )
+  local r = vim.system({ "nvim", "--clean", "--headless", "-l", script }, { env = { TZ = tz }, text = true }):wait()
+  return r.stdout
+end
+
+T.test_local_time_dst = function()
+  H.eq(local_time_in("America/New_York", "2026-07-01T12:00:00Z"), "07-01 08:00")
+  H.eq(local_time_in("America/New_York", "2026-03-08T06:30:00Z"), "03-08 01:30")
+  H.eq(local_time_in("America/New_York", "2026-12-01T12:00:00Z"), "12-01 07:00")
+  H.eq(local_time_in("Asia/Seoul", "2026-07-01T12:00:00Z"), "07-01 21:00")
+  H.eq(local_time_in("UTC", "2026-07-01T12:00:00Z"), "07-01 12:00")
+end
+
+T.test_show_sent_no_time = function()
+  local t = setup("a.md", MD)
+  local id = t.track.add(t.buf, { start_line = 2, end_line = 2 }, "b").id
+  t.track.mark_sent(t.buf, { id }, "%17", "/tmp/x.md")
+  require("annot.store").update(t.track.path(t.buf), function(d)
+    d.comments[1].sent_at = nil
+  end)
+  t.track.attach(t.buf)
+  vim.cmd("2")
+  vim.cmd("Annot show")
+  H.ok(has(float_lines(), "○ 전송됨 → %17 · L2 · § 제목"), vim.inspect(float_lines()))
+end
+
 return T
