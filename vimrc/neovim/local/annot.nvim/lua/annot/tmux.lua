@@ -10,7 +10,7 @@ M.last_agent = nil
 local FMT = table.concat({
   "#{pane_id}", "#{session_id}", "#{session_name}", "#{window_id}", "#{window_index}",
   "#{pane_index}", "#{pane_current_command}", "#{pane_current_path}", "#{pane_in_mode}",
-  "#{pane_dead}", "#{pane_input_off}", "#{pane_tty}",
+  "#{pane_dead}", "#{pane_input_off}", "#{pane_tty}", "#{pane_mode}",
 }, "\t")
 
 -- $TMUX, $TMUX_PANE 둘 다 필요
@@ -37,7 +37,7 @@ function M.describe(target)
     return nil
   end
   local f = vim.split(out:gsub("\n$", ""), "\t", { plain = true })
-  if #f ~= 12 or f[1]:sub(1, 1) ~= "%" then
+  if #f ~= 13 or f[1]:sub(1, 1) ~= "%" then
     return nil
   end
   return {
@@ -55,6 +55,7 @@ function M.describe(target)
     dead = f[10] == "1",
     input_off = f[11] == "1",
     tty = f[12],
+    mode = f[13],
   }
 end
 
@@ -152,8 +153,12 @@ function M.agent_key(pane_id, names)
   return table.concat(found, ",")
 end
 
+-- 해제 가능한 모드 (그 외 모드는 항상 거부)
+local CANCELABLE = { ["copy-mode"] = true, ["view-mode"] = true }
+
 -- 전송 직전 검증 (false, 이유)
-function M.validate(pane_id)
+-- opts.allow_mode: copy-mode/view-mode 를 통과 (해제는 send 에서 수행)
+function M.validate(pane_id, opts)
   local info = M.describe(pane_id)
   if not info or info.id ~= pane_id then
     return false, "pane이 없음: " .. tostring(pane_id)
@@ -171,7 +176,7 @@ function M.validate(pane_id)
   if info.input_off then
     return false, "입력이 꺼진 pane"
   end
-  if info.in_mode then
+  if info.in_mode and not (opts and opts.allow_mode and CANCELABLE[info.mode]) then
     return false, "copy-mode 상태 pane"
   end
   local names = M.foreground(pane_id)
@@ -189,8 +194,30 @@ function M.validate(pane_id)
   return true
 end
 
--- 문장 붙여넣기 후 Enter
+-- 문장 붙여넣기 후 Enter (성공 시 true, nil, 해제한 모드 이름 또는 nil)
 function M.send(pane_id, text)
+  local cancelled
+  if config.get().cancel_copy_mode then
+    local info = M.describe(pane_id)
+    if not info then
+      return false, "pane 조회 실패: " .. pane_id
+    end
+    if info.in_mode then
+      if not CANCELABLE[info.mode] then
+        return false, "해제할 수 없는 모드: " .. info.mode
+      end
+      -- 다른 검증 통과 후에만 도달 (pane 모드 해제 후 재확인)
+      local cout, ccode = M.run({ "send-keys", "-t", pane_id, "-X", "cancel" })
+      if ccode ~= 0 then
+        return false, "모드 해제 실패: " .. vim.trim(cout)
+      end
+      local after = M.describe(pane_id)
+      if not after or after.in_mode then
+        return false, "모드 해제 확인 실패"
+      end
+      cancelled = info.mode
+    end
+  end
   local buf = "annot-" .. vim.fn.getpid()
   local out, code = M.run({ "load-buffer", "-b", buf, "-" }, text)
   if code ~= 0 then
@@ -210,7 +237,7 @@ function M.send(pane_id, text)
   if code ~= 0 then
     return false, "send-keys 실패: " .. vim.trim(out)
   end
-  return true
+  return true, nil, cancelled
 end
 
 return M

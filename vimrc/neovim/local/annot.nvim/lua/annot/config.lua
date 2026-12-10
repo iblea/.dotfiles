@@ -14,6 +14,8 @@ M.defaults = {
   -- CursorHold 시 커서 줄 코멘트 팝업 자동 표시
   show_on_hold = false,
   enter_delay_ms = 150,
+  -- 전송 대상이 copy-mode/view-mode 이면 해제 후 전송 (false 면 거부)
+  cancel_copy_mode = true,
   send_template = "다음 파일의 리뷰 코멘트를 읽고 반영해: {path}",
 }
 

@@ -231,7 +231,7 @@ function M.send(target)
         return
       end
     end
-    local ok, why = tmux.validate(pane_id)
+    local ok, why = tmux.validate(pane_id, { allow_mode = config.get().cancel_copy_mode })
     if not ok then
       M.notify("전송 거부: " .. why, vim.log.levels.ERROR)
       return
@@ -260,7 +260,7 @@ function M.send(target)
     local text = config.get().send_template:gsub("{path}", function()
       return export_path
     end)
-    local sent, send_err = tmux.send(pane_id, text)
+    local sent, send_err, cancelled = tmux.send(pane_id, text)
     if not sent then
       M.notify("전송 실패: " .. send_err, vim.log.levels.ERROR)
       return
@@ -272,6 +272,9 @@ function M.send(target)
     track.mark_sent(bufnr, ids, pane_id, export_path)
     tmux.last_pane = pane_id
     tmux.last_agent = tmux.agent_key(pane_id)
+    if cancelled then
+      M.notify(cancelled .. " 해제 후 전송")
+    end
     M.notify(("%s (%s) <- %s"):format(pane_id, info.label, export_path))
   end)
 end

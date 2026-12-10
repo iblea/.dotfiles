@@ -100,6 +100,14 @@ T.test_validate = function()
     local ok5, why5 = tmux.validate(s.agent)
     H.eq(ok5, false)
     H.ok(why5 and why5:find("copy"), tostring(why5))
+    -- allow_mode: copy-mode 통과, 그 외 모드는 거부
+    H.eq(tmux.validate(s.agent, { allow_mode = true }), true)
+    tmux.run({ "send-keys", "-t", s.agent, "-X", "cancel" })
+    tmux.run({ "clock-mode", "-t", s.agent })
+    local ok6, why6 = tmux.validate(s.agent, { allow_mode = true })
+    H.eq(ok6, false)
+    H.ok(why6 and why6:find("copy"), tostring(why6))
+    tmux.run({ "send-keys", "-t", s.agent, "-X", "cancel" })
   end)
 end
 

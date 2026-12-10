@@ -534,4 +534,71 @@ T.test_send_revalidate_before_enter = function()
   end)
 end
 
+local function pane_mode(t, pane)
+  return vim.trim((t.tmux.run({ "display-message", "-p", "-t", pane, "#{pane_mode}" })))
+end
+
+-- copy-mode 대상: 해제 후 전송
+T.test_send_cancels_copy_mode = function()
+  with_env(nil, function(t)
+    t.add(2, "첫째")
+    t.tmux.run({ "copy-mode", "-t", t.srv.agent })
+    H.eq(pane_mode(t, t.srv.agent), "copy-mode")
+    t.actions.send(t.wp(t.srv.agent))
+    local out = t.out()
+    H.ok(out:find("다음 파일의 리뷰 코멘트를 읽고 반영해: ", 1, true), vim.inspect(out))
+    H.eq(pane_mode(t, t.srv.agent), "")
+    H.eq(t.data().comments[1].status, "sent")
+    local found = false
+    for _, n in ipairs(t.notes) do
+      if n.msg:find("copy-mode 해제 후 전송", 1, true) then
+        found = true
+      end
+    end
+    H.ok(found, "copy-mode 해제 알림 필요: " .. vim.inspect(t.notes))
+  end)
+end
+
+-- cancel_copy_mode = false: 기존대로 거부
+T.test_send_copy_mode_disabled = function()
+  with_env({ cfg = { cancel_copy_mode = false } }, function(t)
+    t.add(2, "첫째")
+    t.tmux.run({ "copy-mode", "-t", t.srv.agent })
+    t.actions.send(t.wp(t.srv.agent))
+    vim.wait(400)
+    H.eq(H.read(t.srv.out) or "", "")
+    H.eq(pane_mode(t, t.srv.agent), "copy-mode")
+    H.eq(t.data().comments[1].status, "pending")
+    t.tmux.run({ "send-keys", "-t", t.srv.agent, "-X", "cancel" })
+  end)
+end
+
+-- copy-mode/view-mode 외 모드는 거부
+T.test_send_rejects_other_mode = function()
+  with_env(nil, function(t)
+    t.add(2, "첫째")
+    t.tmux.run({ "clock-mode", "-t", t.srv.agent })
+    H.eq(pane_mode(t, t.srv.agent), "clock-mode")
+    t.actions.send(t.wp(t.srv.agent))
+    vim.wait(400)
+    H.eq(H.read(t.srv.out) or "", "")
+    H.eq(pane_mode(t, t.srv.agent), "clock-mode")
+    H.eq(t.data().comments[1].status, "pending")
+    t.tmux.run({ "send-keys", "-t", t.srv.agent, "-X", "cancel" })
+  end)
+end
+
+-- 다른 검증에서 거부되는 pane은 copy-mode 해제 금지
+T.test_send_no_cancel_when_rejected = function()
+  with_env(nil, function(t)
+    t.add(2, "첫째")
+    t.tmux.run({ "copy-mode", "-t", t.srv.shell })
+    t.actions.send(t.wp(t.srv.shell))
+    vim.wait(400)
+    H.eq(pane_mode(t, t.srv.shell), "copy-mode")
+    H.eq(H.read(t.srv.out) or "", "")
+    H.eq(t.data().comments[1].status, "pending")
+  end)
+end
+
 return T
