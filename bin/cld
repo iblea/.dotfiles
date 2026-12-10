@@ -1,287 +1,88 @@
 #!/bin/bash
 
 
-if [ -z "$(command -v claude)" ]; then
-    echo "claude is not installed"
-    echo "https://docs.claude.com/en/docs/claude-code/setup"
-    echo "npm install -g @anthropic-ai/claude-code"
-    echo "curl -fsSL 'https://claude.ai/install.sh' | bash"
+if [ -z "$(command -v codex)" ]; then
+    echo "codex is not installed"
+    echo "curl -fsSL https://chatgpt.com/codex/install.sh | sh -"
+    echo "npm install -g @openai/codex"
+    echo "brew install --cask codex"
     exit 1
 fi
 
+# codex --search $@
+# ~/.codex/config.toml
+# [tools]
+# web_search = true
+
 DEFAULT_EDITOR="vi"
-
-OTHER_OPTS=()
-DANGEROUS_SKIP=0
-NVIM_IDE=0
-NON_INTERACTIVE=0
-# 1 - text, 2 - json, 3 - stream-json
-NON_INTERACTIVE_TYPE=0
-WEBSOCKET_SRV=0
-
-WORKING_DIR="$HOME/.claude"
-
-export SSLKEYLOGFILE=""
-export AIAGENTCODE="Claude Code"
-export CLAUDE_CODE_TMPDIR="$HOME/.claude/editor"
-
-if [ ! -d "$CLAUDE_CODE_TMPDIR" ]; then
-    mkdir -p "$CLAUDE_CODE_TMPDIR"
-fi
-
-if [ -n "$VSCODE_INJECTION" ]; then
-    WEBSOCKET_SRV=0
-fi
-
-if ! printenv CLAUDE_CONFIG_DIR > /dev/null 2>&1; then
-    export CLAUDE_CONFIG_DIR="$WORKING_DIR"
-fi
+export CODEX_ALIAS_FILE="$HOME/.dotfiles/.aliases"
 
 if [ $# -eq 1 ]; then
     if [[ "$1" = "-h" ]] || [[ "$1" = "--help" ]]; then
-        claude --help
+        codex --help
         exit $?
     elif [[ "$1" = "update" ]] || [[ "$1" = "--update" ]] || [[ "$1" = "upgrade" ]] || [[ "$1" = "--upgrade" ]]; then
-        claude update
+        # npm install -g @openai/codex
+        codex update
         exit $?
     elif [[ "$1" = "-v" ]] || [[ "$1" = "-V" ]] || [[ "$1" = "version" ]] || [[ "$1" = "--version" ]]; then
-        claude --version
-        exit $?
-    elif [[ "$1" = "changelog" ]] || [[ "$1" = "ch" ]] || [[ "$1" = "-ch" ]] || [[ "$1" = "--changelog" ]]; then
-        echo "github link: https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md"
-        exit 0
-    elif [[ "$1" = "-ar" ]]; then
-        curpath=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
-        "$curpath/../script/allclaude.sh"
+        codex --version
         exit $?
     fi
 fi
 
-if [ $# -ge 1 ]; then
-    for (( i=1; i<=$#; i++ )); do
-        opt="${!i}"
-        if [[ "${opt}" = "cc" ]] || [[ "${opt}" = "-cc" ]]; then
-            clear;clear
-            set -- "${@:1:i-1}" "${@:i+1}"
-        elif [[ "${opt}" = "n" ]]; then
-            WORKING_DIR="$HOME/.claude-work"
-            export CLAUDE_CONFIG_DIR="$WORKING_DIR"
-            set -- "${@:1:i-1}" "${@:i+1}"
-        elif [[ "$opt" = "--dan" ]] || [[ "$opt" = "-d" ]] || [[ "$opt" = "dan" ]] || [[ "$opt" = "-y" ]] || [[ "$opt" = "--yolo" ]]; then
-            OTHER_OPTS+=("--dangerously-skip-permissions")
-            DANGEROUS_SKIP=1
-        elif [[ "${opt}" = "--cd" ]] || [[ "${opt}" = "-cd" ]] || [[ "${opt}" = "cd" ]]; then
-            ((i++))
-            if [ $i -gt $# ]; then
-                echo "missing directory argument for --cd option"
-                exit 1
-            fi
-            opt="${!i}"
-            if [ ! -d "$opt" ]; then
-                echo "directory not found: $opt"
-                exit 1
-            fi
-            cd "$opt"
-        elif [[ "${opt}" = "-sb" ]]; then
-            export IS_SANDBOX=1
-        elif [[ "${opt}" = "os" ]] || [[ "${opt}" = "-os" ]] || [[ "${opt}" = "--override-system-prompt" ]]; then
-            OTHER_OPTS+=("--system-prompt" "''")
-        elif [[ "${opt}" = "--output-format" ]]; then
-            OTHER_OPTS+=("--output-format")
-            ((i++))
-            opt="${!i}"
-            if [[ "${opt}" = "text" ]]; then
-                OTHER_OPTS+=("text")
-                NON_INTERACTIVE_TYPE=1
-            elif [[ "${opt}" = "json" ]]; then
-                OTHER_OPTS+=("json")
-                NON_INTERACTIVE_TYPE=2
-            elif [[ "${opt}" = "stream-json" ]]; then
-                OTHER_OPTS+=("stream-json")
-                NON_INTERACTIVE_TYPE=3
-            else
-                OTHER_OPTS+=("text")
-                NON_INTERACTIVE_TYPE=1
-            fi
-        elif [[ "${opt}" = "--effort" ]]; then
-            ((i++))
-            DEFAULT_EFFORT="${!i}"
-            OTHER_OPTS+=("--effort" "$DEFAULT_EFFORT")
-        elif [[ "${opt}" = "p" ]]; then
-            NON_INTERACTIVE=11
-            # remove p
-            set -- "${@:1:i-1}" "${@:i+1}"
-            break
-        elif [[ "${opt}" = "-p" ]] || [[ "${opt}" = "--print" ]]; then
-            OTHER_OPTS+=("-p")
-            NON_INTERACTIVE=1
-        elif [[ "${opt}" = "ws" ]] || [[ "${opt}" = "-ws" ]]; then
-            WEBSOCKET_SRV=1
-            set -- "${@:1:i-1}" "${@:i+1}"
-        elif [[ "${opt}" = "vs" ]] || [[ "${opt}" = "-vs" ]] || [[ "${opt}" = "vsc" ]] || [[ "${opt}" = "-vsc" ]]; then
-            if [ -n "$GIT_ASKPASS" ]; then
-                export EDITOR="code"
-            fi
-        elif [[ "$opt" = "vi" ]] || [[ "$opt" = "-vi" ]]; then
-            if [ "$(command -v nvim)" ]; then
-                export EDITOR="nvim"
-            else
-                export EDITOR="vim"
-            fi
-        elif [[ "${opt}" = "vim" ]] || [[ "${opt}" = "-vim" ]]; then
-            export EDITOR="vim"
-        elif [[ "$opt" = "nvi" ]] || [[ "$opt" = "-nvi" ]]  || [[ "${opt}" = "nvim" ]] || [[ "${opt}" = "-nvim" ]]; then
-            NVIM_IDE=1
-            break
+OTHER_OPTS=()
+
+for (( i=1; i<=$#; i++ )); do
+
+    opt="${!i}"
+
+    if [[ "$opt" = "-c" ]] || [[ "$opt" = "--continue" ]]; then
+        j=i
+        ((j++))
+        tmp_opt="${!j}"
+        # codex fork --last
+        # codex resume --last
+        # OTHER_OPTS+=("resume" "--last")
+        if [[ "$tmp_opt" = "f" ]] || [[ "$tmp_opt" = "fork" ]]; then
+            OTHER_OPTS+=("fork" "--last")
         else
-            OTHER_OPTS+=("$opt")
+            OTHER_OPTS+=("resume" "--last")
         fi
-    done
-fi
+    elif [[ "${opt}" = "cc" ]] || [[ "${opt}" = "-cc" ]]; then
+        clear;clear
+        set -- "${@:1:i-1}" "${@:i+1}"
+    elif [[ "$opt" = "-r" ]] || [[ "$opt" = "--resume" ]]; then
+        OTHER_OPTS+=("resume")
+    elif [[ "$opt" = "--dan" ]] || [[ "$opt" = "-d" ]] || [[ "$opt" = "dan" ]] || [[ "$opt" = "-y" ]] || [[ "$opt" = "--yolo" ]] || [[ "$opt" = "yolo" ]]; then
+        OTHER_OPTS+=("--dangerously-bypass-approvals-and-sandbox")
 
-
-# MCP 설정 파일 최상위 disabledMcpServers 목록의 서버를 실행 시마다 disabled로 등록
-# /mcp에서 enable 시 해당 세션 동안만 유지, 다음 실행 시 다시 disabled
-# 프로젝트 키: git 루트, 없으면 실제 경로 (Claude Code 2.1.334 기준)
-mcp_default_disable() {
-    local mcp_config="$1"
-    local state_file="$2"
-    [ -n "$(command -v jq)" ] && [ -f "$state_file" ] || return 0
-
-    local project_key
-    project_key=$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)
-
-    # 목록 서버가 이미 모두 disabled면 파일 쓰기 생략
-    jq -e --arg p "$project_key" --slurpfile m "$mcp_config" \
-        '($m[0].disabledMcpServers // []) - (.projects[$p].disabledMcpServers // []) | length == 0' \
-        "$state_file" >/dev/null 2>&1 && return 0
-
-    # 목록 서버만 추가, 기존 disabled 항목 유지
-    # 항목이 없으면 Claude Code 기본 항목 필드로 생성 (일부 필드만 있는 항목 방지)
-    local tmp_file
-    tmp_file=$(mktemp "${state_file}.XXXXXX") || return 0
-    if jq --arg p "$project_key" --slurpfile m "$mcp_config" '
-        {allowedTools: [], mcpContextUris: [], mcpServers: {},
-         enabledMcpjsonServers: [], disabledMcpjsonServers: [],
-         hasTrustDialogAccepted: false,
-         hasClaudeMdExternalIncludesApproved: false,
-         hasClaudeMdExternalIncludesWarningShown: false} as $d
-        | .projects[$p] //= $d
-        | (.projects[$p].disabledMcpServers // []) as $cur
-        | .projects[$p].disabledMcpServers = $cur + (($m[0].disabledMcpServers // []) - $cur)
-        ' "$state_file" > "$tmp_file" && [ -s "$tmp_file" ]; then
-        mv "$tmp_file" "$state_file"
+    # 편집기 관련 옵션 처리
+    elif [[ "${opt}" = "vs" ]] || [[ "${opt}" = "-vs" ]] || [[ "${opt}" = "vsc" ]] || [[ "${opt}" = "-vsc" ]]; then
+        if [ -n "$GIT_ASKPASS" ]; then
+            export EDITOR="code"
+        fi
+    elif [[ "${opt}" = "vi" ]] || [[ "${opt}" = "-vi" ]]; then
+        if [ "$(command -v nvim)" ]; then
+            export EDITOR="nvim"
+        else
+            export EDITOR="vim"
+        fi
+    elif [[ "${opt}" = "vim" ]] || [[ "${opt}" = "-vim" ]]; then
+        export EDITOR="vim"
+    elif [[ "${opt}" = "nvi" ]] || [[ "${opt}" = "-nvi" ]] || [[ "${opt}" = "nvim" ]] || [[ "${opt}" = "-nvim" ]]; then
+        export EDITOR="nvim"
     else
-        rm -f "$tmp_file"
-    fi
-}
-
-# 프로필별 MCP 설정 로드
-MCP_CONFIG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.mcp.json"
-if [ -f "$MCP_CONFIG" ]; then
-    # variadic 옵션이라 뒤 인자까지 경로로 먹는 문제 방지용 = 형식
-    OTHER_OPTS+=("--mcp-config=$MCP_CONFIG")
-    mcp_default_disable "$MCP_CONFIG" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.claude.json"
-fi
-
-# if ( grep -q -- "--dan" <<< "$*" ); then
-#     BYPASS_OPT="--dangerously-skip-permissions"
-#     shift
-# fi
-
-if [ $WEBSOCKET_SRV -ge 1 ]; then
-    # ccsv.sh 와 동일하게 ccserver(WebSocket MCP 서버)를 백그라운드로 띄우고
-    # cldm 종료 시 함께 정리되도록 trap 설정
-    CCSERVER_BIN="${CCSERVER_BIN:-$HOME/.dotfiles/aiagents/ccserver/src/index.js}"
-    CCSERVER_READY_FILE="$(mktemp -t ccserver-ready.XXXXXX)"
-    CCSERVER_LOG="${CCSERVER_LOG:-/tmp/ccserver-$$.log}"
-    CCSERVER_PID=""
-
-    _ccsv_cleanup() {
-        if [ -n "$CCSERVER_PID" ] && kill -0 "$CCSERVER_PID" 2>/dev/null; then
-            kill "$CCSERVER_PID" 2>/dev/null || true
-            wait "$CCSERVER_PID" 2>/dev/null || true
-        fi
-        rm -f "$CCSERVER_READY_FILE"
-    }
-    trap _ccsv_cleanup EXIT INT TERM
-
-    if [ ! -f "$CCSERVER_BIN" ]; then
-        echo "[cldm] ccserver가 없어: $CCSERVER_BIN" >&2
-        echo "[cldm] CCSERVER_BIN 환경변수로 경로를 지정하거나 먼저 빌드해야 해." >&2
-        exit 1
+        OTHER_OPTS+=("$opt")
     fi
 
-    node "$CCSERVER_BIN" --ready-file "$CCSERVER_READY_FILE" > "$CCSERVER_LOG" 2>&1 &
-    CCSERVER_PID=$!
-
-    for _ in {1..50}; do
-        if [ -s "$CCSERVER_READY_FILE" ]; then
-            break
-        fi
-        if ! kill -0 "$CCSERVER_PID" 2>/dev/null; then
-            echo "[cldm] ccserver 시작 실패. 로그:" >&2
-            cat "$CCSERVER_LOG" >&2
-            exit 1
-        fi
-        sleep 0.1
-    done
-
-    CCWSPORT="$(cat "$CCSERVER_READY_FILE" 2>/dev/null || true)"
-    if [ -z "$CCWSPORT" ]; then
-        echo "[cldm] ccserver가 5초 안에 준비되지 않았어." >&2
-        cat "$CCSERVER_LOG" >&2
-        exit 1
-    fi
-
-    export CLAUDE_CODE_SSE_PORT="$CCWSPORT"
-    export ENABLE_IDE_INTEGRATION="true"
-    export CCWSPORT
-
-    echo "[cldm] ccserver ready on port $CCWSPORT (pid=$CCSERVER_PID, log=$CCSERVER_LOG)" >&2
-    echo "[cldm] CLAUDE_CODE_SSE_PORT=$CLAUDE_CODE_SSE_PORT" >&2
-
-    # tmux new-session 은 update-environment 목록 외 환경변수를 세션 안으로 전달 안 함
-    # 세션 내부 shell command 에 export 를 직접 삽입해서 cld 가 볼 수 있게 만든다
-    _WS_EXPORTS="export CLAUDE_CODE_SSE_PORT=$CCWSPORT; export ENABLE_IDE_INTEGRATION=true; export CCWSPORT=$CCWSPORT;"
-fi
-
-
-if [ $NON_INTERACTIVE -eq 1 ]; then
-    if [ $NON_INTERACTIVE_TYPE -eq 0 ]; then
-            OTHER_OPTS+=("--output-format" "text")
-    fi
-    unset ANTHROPIC_API_KEY
-    unset OPENAI_API_KEY
-    unset GEMINI_API_KEY
-    claude "${OTHER_OPTS[@]}"
-    exit $?
-elif [ $NON_INTERACTIVE -eq 11 ]; then
-    cldst "$*"
-fi
-
-if [ "$TMUX_AIAGENT_IDE_NVIM" = "1" ]; then
-    OTHER_OPTS+=("--ide")
-fi
-
-OTHER_OPTS+=("--allow-dangerously-skip-permissions")
-DANGEROUS_SKIP=1
-
-
-# PROMPT_PATH="$HOME/.dotfiles/prompt/global_prompt.md"
-# ~/.claude/CLAUDE.md -> @global_prompt.md
-# ln -s $HOME/.dotfiles/prompt/global_prompt.md $HOME/.claude/
-# if [ -n "$(grep '^@global_prompt.md$' CLAUDE.md)" ]; then
-#     echo -e "hello world!\n$(cat $HOME/.claude/CLAUDE.md)" > $HOME/.claude/CLAUDE.md
-#     echo -e "@global_prompt.md\n\n$(cat $HOME/.claude/CLAUDE.md)" > $HOME/.claude/CLAUDE.md
-# fi
-PROMPT_PATH=""
+done
 
 if [ -z "$EDITOR" ]; then
     if [[ "$DEFAULT_EDITOR" = "code" ]]; then
         export EDITOR="code"
     elif [[ "$DEFAULT_EDITOR" = "vi" ]]; then
-        if [ -n "$(command -v nvim)" ]; then
+        if [ "$(command -v nvim)" ]; then
             export EDITOR="nvim"
         else
             export EDITOR="vim"
@@ -289,7 +90,7 @@ if [ -z "$EDITOR" ]; then
     else
         if [ -n "$GIT_ASKPASS" ]; then
             export EDITOR="code"
-        elif [ -n "$(command -v nvim)" ]; then
+        elif [ "$(command -v nvim)" ]; then
             export EDITOR="nvim"
         else
             export EDITOR="vim"
@@ -297,23 +98,26 @@ if [ -z "$EDITOR" ]; then
     fi
 fi
 
-if [[ "$EDITOR" = "nvim" ]]; then
-    export EDITOR="codevim"
-    # export EDITOR="nvim --cmd 'cd $PWD'"
-elif [[ "$EDITOR" = "vim" ]]; then
-    export EDITOR="codevim"
-    # export EDITOR="vim --cmd 'cd $PWD'"
+if [ -n "$TMUX" ]; then
+    if [[ "$EDITOR" = "nvim" ]]; then
+        export EDITOR="codenvim"
+    elif [[ "$EDITOR" = "vim" ]]; then
+        export EDITOR="codevim"
+    fi
+else
+    if [[ "$EDITOR" = "nvim" ]]; then
+        export EDITOR="nvim --cmd 'cd $PWD'"
+    elif [[ "$EDITOR" = "vim" ]]; then
+        export EDITOR="vim --cmd 'cd $PWD'"
+    fi
 fi
 
 export ENABLE_LSP_TOOL=true
-export CLAUDE_CODE_TMUX_TRUECOLOR=1
 unset ANTHROPIC_API_KEY
 unset OPENAI_API_KEY
 unset GEMINI_API_KEY
 
-if [ "$(id -u)" -eq 0 ] && [ "$DANGEROUS_SKIP" -eq 1 ]; then
-    export IS_SANDBOX=1
-fi
+OTHER_OPTS+=("--search" "--approve-for-me" "--no-daemon")
 
 # tmux 명령 문자열용 인자 이스케이프 (인자 없으면 빈 값)
 _QUOTED_ARGS=""
@@ -322,10 +126,11 @@ if [ $# -gt 0 ]; then
 fi
 
 # 고유한 세션 이름 생성 (타임스탬프 + 프로세스 ID)
-SESSION_NAME="claude_$(date +%s)_$$"
+SESSION_NAME="codex_$(date +%s)_$$"
 TMUX_CONF="$HOME/.dotfiles/tmux/tmux.aiagent.conf"
-export CLAUDE_CONFIG_DIR="$WORKING_DIR"
+export AIAGENTCODE="Codex"
 
+# export NODE_OPTIONS="--tls-keylog=$HOME/sslkeylog.log"
 
 if [ -z "$TMUX" ]; then
     if [ -n "$SSH_CONNECTION" ]; then
@@ -333,12 +138,12 @@ if [ -z "$TMUX" ]; then
         sleep 0.3
         printf '\033]2;@ %s\033\\' "$AIAGENTCODE"
         export EDITOR="$EDITOR"
-        claude "${OTHER_OPTS[@]}"
+        codex "${OTHER_OPTS[@]}"
         _ret=$?
         printf '\033]2;__AIDM_CLEANUP__\033\\'
         exit $_ret
     fi
-    claude "${OTHER_OPTS[@]}"
+    codex "${OTHER_OPTS[@]}"
     exit $?
 fi
 
@@ -350,7 +155,7 @@ if [ -n "$SSH_CONNECTION" ] && [ -z "$TMUX" ]; then
     sleep 0.3
     printf '\033]2;@ %s\033\\' "$AIAGENTCODE"
     export EDITOR="$EDITOR"
-    claude "${OTHER_OPTS[@]}"
+    codex "${OTHER_OPTS[@]}"
     _ret=$?
     printf '\033]2;__AIDM_CLEANUP__\033\\'
     exit $_ret
@@ -363,7 +168,7 @@ fi
 export EDITOR="$EDITOR";
 tmux set-option -p @is_aiagent_code 1 2>/dev/null
 
-claude "${OTHER_OPTS[@]}"
+codex "${OTHER_OPTS[@]}"
 _ret=$?
 tmux set-option -pu @is_aiagent_code 2>/dev/null
 exit $_ret
