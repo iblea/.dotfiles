@@ -1,5 +1,7 @@
 {
   "model": "Gemini 4 Hydrogen (XHigh)",
+  "runningLightSpeed": "fast",
+  "verbosity": "high",
   "statusLine": {
     "type": "command",
     "command": "~/.dotfiles/aiagents/gemini/statusline-command.sh"
