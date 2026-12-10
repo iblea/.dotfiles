@@ -86,6 +86,7 @@ Plannotator처럼 문서/코드를 읽으면서 특정 부분에 코멘트를 �
 | `:Annot rm` | 현재 파일의 코멘트 전부 삭제 (재확인) |
 | `:Annot toggle` | 코멘트 본문 펼침/접힘 전환 (전역) |
 | `:Annot list [all]` | 코멘트 목록 (기본 현재 파일, `all`이면 전체 파일) |
+| `:Annot show` | 커서 줄 코멘트 전문을 커서 옆 float 팝업으로 표시 |
 
 ### 5.1 add
 - 대상 판정
@@ -130,6 +131,17 @@ Plannotator처럼 문서/코드를 읽으면서 특정 부분에 코멘트를 �
   - `r`: 보관 항목 **재부착** — list를 연 창의 버퍼가 같은 파일일 때만, 그 창의 커서 줄 한 줄 범위로 붙이고 `pending`으로 되돌림
   - `q` / `<Esc>`: 닫기
 - `all`: 저장 디렉토리의 모든 JSON을 읽어 표시 (파일 경로는 JSON의 `path` 사용).
+
+### 5.7 show
+- 실제 파일 버퍼에서만 동작. 대상은 커서 줄의 보이는 코멘트(`find_at` 순서, 보관 제외). 없으면 INFO `코멘트 없음` 후 종료.
+- gitsigns `blame_line({ full = true })` 방식 float (`vim.lsp.util.open_floating_preview`, markdown, `focus_id = "annot_show"`)
+  - 열려 있는 동안 다시 호출하면 float로 포커스 이동, 커서 이동 시 닫힘
+- 코멘트마다 한 구획, 구획 사이는 `---` 줄
+  - 헤더: `<기호> <상태> · L<a>[-<b>][ · <context>]` (`● 미전송` / `○ 전송됨 → <sent_to> · <MM-DD HH:MM 로컬>`), context는 export와 같은 `§` 규칙
+  - 인용: export와 같은 규칙 (markdown은 `> `, 그 외는 filetype 펜스 코드블록, 길면 생략)
+  - 빈 줄 후 본문
+- 설정 `show_on_hold` (기본 `false`): 켜면 `CursorHold` 때 커서 줄에 코멘트가 있고 팝업이 없으면 포커스 이동 없이 자동 표시 (코멘트 없으면 조용히 무시)
+- tmux 등 외부 명령 호출 없음
 
 ## 6. 데이터 모델과 저장
 
@@ -306,6 +318,7 @@ Plannotator처럼 문서/코드를 읽으면서 특정 부분에 코멘트를 �
 - 전송 대상은 자동 선택 없이 항상 pane/window 번호를 입력받음. 기존 `<leader>b`/`<leader>n` 규칙에 맞추지 않음
 - markdown뿐 아니라 java/cpp/text 등 다양한 형식이 대상
 - 파일이 밖에서 바뀌면 재앵커링 대신 보관(삭제 아님)으로 감
+- `:Annot show` 팝업 (키 `<leader>ab`), CursorHold 자동 표시 옵션은 기본 꺼짐 (2026-12-10)
 - 전송 대상 pane은 포그라운드 프로세스 그룹에 허용 목록(기본 `claude`, `codex`)의 프로세스가 있을 때만 에이전트로 인정 (2026-12-09, 최종 리뷰 I3 대응)
 
 ### 설계자가 정한 것 (사용자 확인 완료)
