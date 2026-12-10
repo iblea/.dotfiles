@@ -48,6 +48,26 @@ local function context_text(ctx)
   return ctx
 end
 
+-- 인용 블록 줄 목록 (markdown은 > 인용, 그 외는 filetype 펜스 코드블록)
+function M.quote_block(quote, filetype)
+  local ql = quote_lines(quote)
+  local out = {}
+  if filetype == "markdown" then
+    for _, l in ipairs(ql) do
+      out[#out + 1] = "> " .. l
+    end
+  else
+    local fence = fence_for(ql)
+    out[#out + 1] = fence .. filetype
+    vim.list_extend(out, ql)
+    out[#out + 1] = fence
+  end
+  return out
+end
+
+M.label = label
+M.context_text = context_text
+
 function M.build(src, now)
   local comments = vim.deepcopy(src.comments)
   table.sort(comments, function(a, b)
@@ -58,7 +78,6 @@ function M.build(src, now)
     "- File: " .. src.path,
     "- Sent: " .. os.date("%Y-%m-%d %H:%M:%S", now),
   }
-  local is_md = src.filetype == "markdown"
   for i, cm in ipairs(comments) do
     local head = ("## %d. %s"):format(i, label(cm.range))
     if cm.context and cm.context ~= "" then
@@ -66,17 +85,7 @@ function M.build(src, now)
     end
     out[#out + 1] = ""
     out[#out + 1] = head
-    local ql = quote_lines(cm.quote)
-    if is_md then
-      for _, l in ipairs(ql) do
-        out[#out + 1] = "> " .. l
-      end
-    else
-      local fence = fence_for(ql)
-      out[#out + 1] = fence .. src.filetype
-      vim.list_extend(out, ql)
-      out[#out + 1] = fence
-    end
+    vim.list_extend(out, M.quote_block(cm.quote, src.filetype))
     out[#out + 1] = ""
     out[#out + 1] = cm.body
   end

@@ -86,6 +86,7 @@ Plannotator처럼 문서/코드를 읽으면서 특정 부분에 코멘트를 �
 | `:Annot rm` | 현재 파일의 코멘트 전부 삭제 (재확인) |
 | `:Annot toggle` | 코멘트 본문 펼침/접힘 전환 (전역) |
 | `:Annot list [all]` | 코멘트 목록 (기본 현재 파일, `all`이면 전체 파일) |
+| `:Annot show` | 커서 줄 코멘트 전문을 커서 옆 float 팝업으로 표시 |
 
 ### 5.1 add
 - 대상 판정
@@ -107,7 +108,8 @@ Plannotator처럼 문서/코드를 읽으면서 특정 부분에 코멘트를 �
 4. 타깃 결정 (9장): 자동 선택 없음, 항상 pane/window 번호 입력
    - 인자가 있으면(`:Annot send 2.1`) 그것을 입력으로 사용.
    - 인자가 없으면 입력 프롬프트. 직전에 보낸 pane이 아직 있으면 그 pane의 **현재** `W.P`를 기본값으로 채워 둠 (Enter만 치면 재사용).
-   - 입력을 해석해 pane id로 확정. 직전과 같은 pane이면 확인 생략, 다른 pane이면 확인 프롬프트.
+   - 입력을 해석해 pane id로 확정. 직전과 같은 pane이면 확인 생략, 다른 pane이면 `send` 입력 확인 (9.2).
+   - 입력 프롬프트에서 빈 입력(Enter만)은 `.1`로 처리 (9.1). Esc/취소는 전송 취소.
 5. 전송 직전 검증 (9.3) 실패 시 거부.
 6. export 파일 생성 (10장).
 7. 전송 (9.4).
@@ -130,6 +132,17 @@ Plannotator처럼 문서/코드를 읽으면서 특정 부분에 코멘트를 �
   - `r`: 보관 항목 **재부착** — list를 연 창의 버퍼가 같은 파일일 때만, 그 창의 커서 줄 한 줄 범위로 붙이고 `pending`으로 되돌림
   - `q` / `<Esc>`: 닫기
 - `all`: 저장 디렉토리의 모든 JSON을 읽어 표시 (파일 경로는 JSON의 `path` 사용).
+
+### 5.7 show
+- 실제 파일 버퍼에서만 동작. 대상은 커서 줄의 보이는 코멘트(`find_at` 순서, 보관 제외). 없으면 INFO `코멘트 없음` 후 종료.
+- gitsigns `blame_line({ full = true })` 방식 float (`vim.lsp.util.open_floating_preview`, markdown, `focus_id = "annot_show"`)
+  - 열려 있는 동안 다시 호출하면 float로 포커스 이동, 커서 이동 시 닫힘
+- 코멘트마다 한 구획, 구획 사이는 `---` 줄
+  - 헤더: `<기호> <상태> · L<a>[-<b>][ · <context>]` (`● 미전송` / `○ 전송됨 → <sent_to> · <MM-DD HH:MM 로컬>`), context는 export와 같은 `§` 규칙
+  - 인용: export와 같은 규칙 (markdown은 `> `, 그 외는 filetype 펜스 코드블록, 길면 생략)
+  - 빈 줄 후 본문
+- 설정 `show_on_hold` (기본 `false`): 켜면 `CursorHold` 때 커서 줄에 코멘트가 있고 팝업이 없으면 포커스 이동 없이 자동 표시 (코멘트 없으면 조용히 무시)
+- tmux 등 외부 명령 호출 없음
 
 ## 6. 데이터 모델과 저장
 
@@ -208,6 +221,7 @@ Plannotator처럼 문서/코드를 읽으면서 특정 부분에 코멘트를 �
 | `W.P` | nvim이 도는 세션의 window W, pane P |
 | `W` | nvim이 도는 세션의 window W의 **입력 시점 활성 pane** |
 | `S:W.P` | 그대로 |
+| (빈 입력) | `.1`과 동일 (nvim이 도는 window의 pane 1). 기본값이 채워져 있으면 그 값이 입력으로 들어가므로 빈 입력은 기본값을 지운 경우 |
 - 세션/window가 생략된 형식은 tmux 클라이언트의 "현재 window"가 아니라 반드시 `$TMUX_PANE` 기준으로 보정한 뒤 `tmux display-message -p -t <target> '#{pane_id}'`로 pane id를 얻음.
 - **해석 즉시 pane id(`%N`)로 확정**하고 이후에는 pane id만 사용 (window/pane 번호는 재정렬될 수 있음).
 - 존재 여부는 tmux 종료 코드가 아니라 출력값으로 판정 (없는 대상에도 `display-message`가 exit 0인 경우가 있음, 기존 `luainit.lua` `parse_target` 주석 참고). 숫자 파싱도 기존 `parse_target`을 참고하되, `N`의 의미는 기존(window N의 1번 pane)과 달리 활성 pane.
@@ -215,7 +229,9 @@ Plannotator처럼 문서/코드를 읽으면서 특정 부분에 코멘트를 �
 ### 9.2 확인과 기억
 - 마커 기반 자동 선택은 하지 않음. 대상은 항상 사용자가 번호로 입력.
 - 직전에 보낸 pane id를 nvim 인스턴스 전역으로 하나 기억. 다음 입력 프롬프트의 기본값으로만 쓰고, 표시는 그 pane의 현재 `W.P`로 다시 계산 (window 재정렬 반영). pane이 사라졌으면 기본값 없음.
-- 직전과 다른 pane으로 확정되면 확인 프롬프트: `-> %17 (main:2.1, agent=claude, cwd=~/proj) 로 보낼까? [y/N]`
+- 직전과 다른 pane으로 확정되면 확인 프롬프트: `-> %17 (main:2.1, agent=claude, cwd=~/proj) 로 보내려면 send 입력: `
+  - `y`가 아니라 정확히 `send`를 입력해야 진행 (앞뒤 공백 무시, 대소문자 구분). 그 외 입력, 빈 입력, Esc, <C-c>는 취소.
+  - "저장하고 보낼까?"와 `rm` 재확인은 기존대로 y/N
 
 ### 9.3 전송 직전 검증 (매번)
 - pane이 존재함
@@ -306,10 +322,12 @@ Plannotator처럼 문서/코드를 읽으면서 특정 부분에 코멘트를 �
 - 전송 대상은 자동 선택 없이 항상 pane/window 번호를 입력받음. 기존 `<leader>b`/`<leader>n` 규칙에 맞추지 않음
 - markdown뿐 아니라 java/cpp/text 등 다양한 형식이 대상
 - 파일이 밖에서 바뀌면 재앵커링 대신 보관(삭제 아님)으로 감
+- `:Annot show` 팝업 (키 `<leader>ab`), CursorHold 자동 표시 옵션은 기본 꺼짐 (2026-12-10)
 - 전송 대상 pane은 포그라운드 프로세스 그룹에 허용 목록(기본 `claude`, `codex`)의 프로세스가 있을 때만 에이전트로 인정 (2026-12-09, 최종 리뷰 I3 대응)
 
 ### 설계자가 정한 것 (사용자 확인 완료)
 - 기존 규칙에 맞추지 않으므로 문서 원안 유지: 전송 시 Enter까지 누름, 보낼 텍스트는 문장 템플릿 + 경로, window만 입력하면 입력 시점 활성 pane
+- 새 pane 전송 확인은 `y`가 아니라 `send` 입력, 대상 입력이 비면 `.1` 처리 (2026-12-10, 사용자 요청)
 - 입력 프롬프트 기본값 = 직전 pane의 현재 `W.P`, 같은 pane이면 확인 생략
 - 산문 filetype 목록(요약 위쪽), treesitter context 이름 추출 휴리스틱
 - 여러 nvim 인스턴스 안전장치(모르는 코멘트 보관), `LC_TMUX` 경로 비목표
