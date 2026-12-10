@@ -99,6 +99,7 @@ Write commit messages, PR descriptions, and documents as if authored directly, w
 - Regarding File Output Format
   - When outputting files, the following format should be followed.
     - Do not output only the filename whenever possible; instead, use relative or absolute paths.
+    - Do not abbreviate any part of the path with `...` (e.g., `.../build/test.md:53`, `/home/.../docs/test.md:30`). Always write the full relative or absolute path.
     - When additional line information needs to be displayed for a file, include the line after the file path followed by a : character whenever possible.
     - When outputting file paths and lines, always output in the following format.
     - Relative path
