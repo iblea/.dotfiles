@@ -1,60 +1,71 @@
 #!/bin/bash
 
 
+BIN_PATH="$HOME/.local/bin/agy"
+
+if [ ! -f "$BIN_PATH" ]; then
+    echo "Antigravity is not installed"
+    echo "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+    exit 1
+fi
+
 DEFAULT_EDITOR="vi"
 
+OTHER_OPTS=()
+DANGEROUS_SKIP=0
+NVIM_IDE=0
+NON_INTERACTIVE=0
+# 1 - text, 2 - json, 3 - stream-json
+NON_INTERACTIVE_TYPE=0
+WEBSOCKET_SRV=0
+
+WORKING_DIR="$HOME/.antigravity"
+BIN_PATH="$HOME/.local/bin/agy"
+
+export SSLKEYLOGFILE=""
+export AIAGENTCODE="Gemini"
+export GEMINI_CODE_TMPDIR="$HOME/.antigravity/editor"
+
+if [ ! -d "$GEMINI_CODE_TMPDIR" ]; then
+    mkdir -p "$GEMINI_CODE_TMPDIR"
+fi
+
+if [ -n "$VSCODE_INJECTION" ]; then
+    WEBSOCKET_SRV=0
+fi
+
+if ! printenv GEMINI_CONFIG_DIR > /dev/null 2>&1; then
+    export GEMINI_CONFIG_DIR="$WORKING_DIR"
+fi
 
 if [ $# -eq 1 ]; then
     if [[ "$1" = "-h" ]] || [[ "$1" = "--help" ]]; then
-        gemini --help
+        $BIN_PATH --help
         exit $?
     elif [[ "$1" = "update" ]] || [[ "$1" = "--update" ]] || [[ "$1" = "upgrade" ]] || [[ "$1" = "--upgrade" ]]; then
-        npm install -g @google/gemini-cli@latest
-        if [ $? -ne 0 ]; then
-            echo "update error"
-            echo "rm -rf \"$(npm root -g)/@google/gemini-cli\""
-            echo "rm -rf \"$(npm root -g)/@google/\".gemini-cli-*"
-            echo "npm cache clean --force"
-            echo "npm uninstall -g @google/gemini-cli"
-            echo "npm install -g @google/gemini-cli"
-        fi
+        $BIN_PATH update
         exit $?
     elif [[ "$1" = "-v" ]] || [[ "$1" = "-V" ]] || [[ "$1" = "version" ]] || [[ "$1" = "--version" ]]; then
-        gemini --version
+        $BIN_PATH --version
         exit $?
     elif [[ "$1" = "changelog" ]] || [[ "$1" = "ch" ]] || [[ "$1" = "-ch" ]] || [[ "$1" = "--changelog" ]]; then
-        echo "release note: https://geminicli.com/docs/changelogs/latest/"
-		echo "changelog   : https://geminicli.com/docs/changelogs/"
-        echo "github  link: https://github.com/google-gemini/gemini-cli/releases"
+        echo "https://github.com/google-antigravity/antigravity-cli/blob/main/CHANGELOG.md"
         exit 0
-    elif [[ "$1" = "ls" ]] || [[ "$1" = "-ls" ]] || [[ "$1" = "--list-sessions" ]]; then
-        gemini --list-sessions
-        exit 0
+    elif [[ "$1" = "-ar" ]]; then
+        # curpath=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+        # "$curpath/../script/allclaude.sh"
+        echo "AR option is not implemented yet."
+        exit $?
     fi
 fi
 
 
 
-OTHER_OPTS=()
-
 for (( i=1; i<=$#; i++ )); do
     opt="${!i}"
-    if [ "$arg" = "p" ] || [ "$arg" = "pro" ]; then
-        if [ ${#MODEL_OPTS[@]} -le 0 ]; then
-            MODEL_OPTS+=("--model" "pro")
-        fi
-    elif [ "$arg" = "f" ]; then
-        if [ ${#MODEL_OPTS[@]} -le 0 ]; then
-            MODEL_OPTS+=("--model" "flash")
-        fi
-    elif [ "$arg" = "fl" ]; then
-        if [ ${#MODEL_OPTS[@]} -le 0 ]; then
-            MODEL_OPTS+=("--model" "flash-lite")
-        fi
-    elif [ "$arg" = "a" ] || [ "$arg" = "auto" ]; then
-        if [ ${#MODEL_OPTS[@]} -le 0 ]; then
-            MODEL_OPTS+=("--model" "auto")
-        fi
+    if [[ "${opt}" = "cc" ]] || [[ "${opt}" = "-cc" ]]; then
+        clear;clear
+        set -- "${@:1:i-1}" "${@:i+1}"
     elif [[ "$opt" = "--dan" ]] || [[ "$opt" = "-d" ]] || [[ "$opt" = "dan" ]] || [[ "$opt" = "-y" ]] || [[ "$opt" = "--yolo" ]] || [[ "$opt" = "yolo" ]]; then
         OTHER_OPTS+=("--yolo")
     elif [[ "${opt}" = "-c" ]] || [[ "${opt}" = "--continue" ]]; then
@@ -142,5 +153,50 @@ if [ ${#MODEL_OPTS[@]} -le 0 ]; then
 fi
 
 
-gemini ${MODEL_OPTS[@]} ${OTHER_OPTS[@]}
+# 고유한 세션 이름 생성 (타임스탬프 + 프로세스 ID)
+SESSION_NAME="gemini_$(date +%s)_$$"
+TMUX_CONF="$HOME/.dotfiles/tmux/tmux.aiagent.conf"
+
+if [ -z "$TMUX" ]; then
+    if [ -n "$SSH_CONNECTION" ]; then
+        printf '\033]2;__AIDM_SWAP_WIN1__\033\\'
+        sleep 0.3
+        printf '\033]2;@ %s\033\\' "$AIAGENTCODE"
+        export EDITOR="$EDITOR"
+        $BIN_PATH "${OTHER_OPTS[@]}"
+        _ret=$?
+        printf '\033]2;__AIDM_CLEANUP__\033\\'
+        exit $_ret
+    fi
+    $BIN_PATH "${OTHER_OPTS[@]}"
+    exit $?
+fi
+
+# SSH 환경에서 로컬 tmux 윈도우 이동 트리거
+# OSC escape sequence로 pane title을 변경하여 로컬 tmux hook을 트리거
+# SSH 환경 (로컬 tmux 밖): tmux 생성 없이 cld 직접 실행
+if [ -n "$SSH_CONNECTION" ] && [ -z "$TMUX" ]; then
+    printf '\033]2;__AIDM_SWAP_WIN1__\033\\'
+    sleep 0.3
+    printf '\033]2;@ %s\033\\' "$AIAGENTCODE"
+    export EDITOR="$EDITOR"
+    $BIN_PATH "${OTHER_OPTS[@]}"
+    _ret=$?
+    printf '\033]2;__AIDM_CLEANUP__\033\\'
+    exit $_ret
+fi
+
+if [ "$TERM_VSCODE" = "1" ]; then
+    printf '\ePtmux;\e\e]633;P;Cwd=%s\a\e\\' "$PWD"
+fi
+
+export EDITOR="$EDITOR";
+tmux set-option -p @is_aiagent_code 1 2>/dev/null
+
+$BIN_PATH "${OTHER_OPTS[@]}"
+_ret=$?
+tmux set-option -pu @is_aiagent_code 2>/dev/null
+exit $_ret
+
+$BIN_PATH ${MODEL_OPTS[@]} ${OTHER_OPTS[@]}
 

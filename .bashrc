@@ -1,3 +1,19 @@
+
+if ! grep -q "$HOME/.local/bin" <<< "$PATH"; then
+export PATH="$HOME/.local/bin:$PATH"
+fi
+if ! grep -q "$HOME/.dotfiles/bin" <<< "$PATH"; then
+export PATH="$HOME/.dotfiles/bin:$PATH"
+export PATH="$HOME/.dotfiles/bin/git:$PATH"
+export PATH="$HOME/.dotfiles/bin/posix:$PATH"
+fi
+if [ -f $HOME/.envpath ]; then
+  # . ~/.envpath
+  source ~/.envpath
+fi
+
+
+
 # ~/.bashrc: executed by bash(1) for non-login shells.
 # see /usr/share/doc/bash/examples/startup-files (in the package bash-doc)
 # for examples
@@ -121,12 +137,6 @@ if ! shopt -oq posix; then
     elif [ -f /etc/bash_completion ]; then
         . /etc/bash_completion
     fi
-fi
-
-
-# environment path (envpath)
-if [ -f $HOME/.envpath ]; then
-    . ~/.envpath
 fi
 
 if [ -d $HOME/.dotfiles/env_custom/ ]; then
