@@ -199,6 +199,7 @@ Plannotator처럼 문서/코드를 읽으면서 특정 부분에 코멘트를 �
      - 다름: `pending`/`sent` 전부 `archived`로 변경, `file_hash`를 현재 디스크 해시로 갱신.
   - 비교 대상이 JSON의 `file_hash`이므로, 다른 nvim 인스턴스가 정상 저장한 변경은 외부 변경으로 오판하지 않음.
 - 여러 인스턴스 안전장치: `BufWritePost` 쓰기 연산에서, 디스크 JSON에는 있지만 저장하는 인스턴스가 표시하지 않던(모르는) `pending`/`sent` 코멘트는 위치를 갱신할 수 없으므로 `archived`로 변경. 다른 인스턴스가 추가한 코멘트가 새 `file_hash`와 옛 줄 번호로 남아 틀린 위치에 표시되는 것을 막음.
+- **전송된 코멘트 정리** (2026-12-10 사용자 결정): 위에서 `archived`로 바꾸게 되는 코멘트 중 `status = sent`인 것은 보관하지 않고 JSON에서 삭제 (전달이 끝났고 export 파일은 `state_dir/out`에 남음). `pending`은 그대로 보관, 이미 `archived`인 것은 건드리지 않음. 삭제가 있으면 INFO `전송된 코멘트 <N>개 정리`를 한 번 표시. 마지막 코멘트가 삭제되면 JSON 파일도 삭제.
 - `archived`는 화면에 표시하지 않고 `list`에서만 보임. 자동 전송 대상 아님.
 
 ## 8. 표시
@@ -236,7 +237,7 @@ Plannotator처럼 문서/코드를 읽으면서 특정 부분에 코멘트를 �
 ### 9.3 전송 직전 검증 (매번)
 - pane이 존재함
 - pane id가 nvim 자신(`$TMUX_PANE`)이 아님
-- `#{pane_in_mode} == 0` (copy-mode면 거부, 자동 해제하지 않음)
+- `#{pane_in_mode} == 0` (2026-12-10 사용자 결정으로 변경): `#{pane_mode}`가 `copy-mode`/`view-mode`이면 **다른 모든 검증과 `send` 확인을 통과한 뒤에만** 전송 단계에서 `send-keys -t <pane> -X cancel`로 해제하고, 해제 후 모드가 아님을 재확인한 뒤 붙여넣기 (실패하면 붙여넣지 않음). 해제하면 INFO `<mode> 해제 후 전송`. 그 외 모드(`tree-mode`, `clock-mode` 등)는 거부. 설정 `cancel_copy_mode = true`(기본), `false`면 기존대로 copy-mode 거부. Enter 직전 재검증은 엄격하게 유지(어떤 모드도 거부).
 - `#{pane_dead} == 0`, `#{pane_input_off} == 0` (최종 리뷰 반영)
 - **에이전트 허용 목록** (2026-12-09 사용자 결정, 기존 "쉘이면 거부" 규칙 대체): pane의 포그라운드 프로세스 그룹(`#{pane_tty}`의 tpgid와 같은 pgid를 가진 프로세스들) 중에 이름(경로 제외 basename, 앞의 `-` 제거)이 설정 목록에 있는 프로세스가 하나라도 있어야 함. 기본 목록 `claude codex`, 설정으로 변경 가능.
   - 이유: 런처 스크립트(`-zsh → bash → claude`)로 띄운 에이전트 pane은 tmux가 `#{pane_current_command}`를 `bash`로 보고하므로 쉘 거부 규칙으로는 전송 불가. 반대로 쉘만 거부하면 ssh/mosh/vim/REPL 같은 비쉘 프로그램에 문장+Enter가 들어감. 허용 목록은 둘 다 해결.
@@ -334,7 +335,9 @@ Plannotator처럼 문서/코드를 읽으면서 특정 부분에 코멘트를 �
 - 코멘트 종류 없음
 - 저장 위치(state 디렉토리), 연산 기반 쓰기, `dirty` 플래그로 미저장 위치 처리
 - window만 입력하면 입력 시점 활성 pane으로 확정, 모든 입력은 pane id로 고정, 첫 확정 시 확인 프롬프트
-- 전송 시 Enter까지 누름, 쉘/copy-mode/자기 자신 pane 거부
+- 전송 시 Enter까지 누름, 쉘/자기 자신 pane 거부 (copy-mode는 아래 2026-12-10 결정으로 자동 해제)
+- 전송 대상이 copy-mode/view-mode이면 다른 검증 통과 후 해제하고 전송, 설정 `cancel_copy_mode`로 끌 수 있음 (2026-12-10)
+- 이미 전송된(`sent`) 코멘트는 파일 변경으로 보관될 상황에서 보관 대신 삭제, `pending`은 보관 유지 (2026-12-10)
 - 보관 코멘트는 자동 전송 안 함, `list`에서 재부착/삭제
 - 요약 위치: 마크다운 위쪽 한 줄, 그 외 줄 끝
 - `list`는 snacks 대신 자체 float (snacks가 조건부 로드라서)
