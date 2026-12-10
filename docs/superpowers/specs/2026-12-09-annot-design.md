@@ -296,7 +296,7 @@ Plannotator처럼 문서/코드를 읽으면서 특정 부분에 코멘트를 �
 ```
 - `lua/plugins/` 아래에 본체를 두지 않음 (lazy가 spec으로 읽음). 나중에 별도 저장소로 분리하기 쉽게 독립 디렉토리로 둠.
 - lazy 로딩 특성상 첫 `BufReadPost` 이후 setup될 수 있으므로, setup 시 이미 로드된 버퍼에 7장의 로드 처리를 수행.
-- 키맵 제안 (사용자 설정에서 지정, 계획 단계에서 확정): `<leader>a` 접두는 현재 미사용 확인됨 → `<leader>aa` add(n/x), `<leader>ad` del, `<leader>as` send, `<leader>at` toggle, `<leader>al` list. `rm`은 키맵 없이 명령만.
+- 키맵 (사용자 확정, `mapleader = "s"`): `<leader>aa`·`<leader>ai` add(n/x), `<leader>ad` del, `<leader>ar` rm, `<leader>as`·`<leader>an` send, `<leader>at` toggle, `<leader>ab` show, `<leader>al` list, `<leader>aL` list all.
 
 ## 12. 테스트
 
