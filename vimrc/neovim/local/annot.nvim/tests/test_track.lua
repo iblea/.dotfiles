@@ -381,4 +381,70 @@ return {
     H.eq(t.store.read(t.rp).comments[1].status, "pending")
     H.eq(#t.track.visible(t.buf), 1)
   end,
+  -- 파일 변경 시 sent 는 삭제, pending 은 보관
+  test_external_change_deletes_sent_keeps_pending = function()
+    local t = setup()
+    local p = t.track.add(t.buf, L(2), "pending")
+    local sent = t.track.add(t.buf, L(5), "sent")
+    t.track.mark_sent(t.buf, { sent.id }, "%17", "/tmp/out.md")
+    local arch = t.track.add(t.buf, L(7), "old")
+    t.store.update(t.rp, function(d)
+      for _, c in ipairs(d.comments) do
+        if c.id == arch.id then
+          c.status = "archived"
+        end
+      end
+    end)
+    H.write(t.path, "changed\n" .. table.concat(LINES, "\n") .. "\n")
+    local notes = {}
+    vim.notify = function(msg, level)
+      notes[#notes + 1] = { msg = msg, level = level }
+    end
+    reload(t)
+    H.eq(by_id(t, p.id).status, "archived")
+    H.eq(by_id(t, sent.id), nil)
+    H.eq(by_id(t, arch.id).status, "archived")
+    H.eq(#t.store.read(t.rp).comments, 2)
+    H.eq(#notes, 1)
+    H.eq(notes[1].msg, "annot: 전송된 코멘트 1개 정리")
+    H.eq(notes[1].level, vim.log.levels.INFO)
+  end,
+
+  test_deleted_range_sent_removed = function()
+    local t = setup()
+    local c = t.track.add(t.buf, L(3, 4), "gone")
+    local other = t.track.add(t.buf, L(6), "stay")
+    t.track.mark_sent(t.buf, { c.id }, "%17", "/tmp/out.md")
+    vim.cmd("silent 3,4delete")
+    save(t)
+    H.eq(by_id(t, c.id), nil)
+    H.eq(by_id(t, other.id).status, "pending")
+  end,
+
+  test_unknown_sent_removed_on_hash_change = function()
+    local t = setup()
+    local mine = t.track.add(t.buf, L(2), "mine")
+    local now = t.store.now()
+    t.store.update(t.rp, function(d)
+      table.insert(d.comments, {
+        id = "X", range = L(5), quote = "line 5", context = "", body = "other",
+        status = "sent", dirty = false, created_at = now, updated_at = now,
+      })
+    end)
+    save(t)
+    H.eq(by_id(t, "X").status, "sent")
+    vim.api.nvim_buf_set_lines(t.buf, 0, 0, false, { "top" })
+    save(t)
+    H.eq(by_id(t, "X"), nil)
+    H.eq(by_id(t, mine.id).status, "pending")
+  end,
+
+  test_last_sent_removed_deletes_json = function()
+    local t = setup()
+    local c = t.track.add(t.buf, L(2), "x")
+    t.track.mark_sent(t.buf, { c.id }, "%17", "/tmp/out.md")
+    H.write(t.path, "changed\n" .. table.concat(LINES, "\n") .. "\n")
+    reload(t)
+    H.eq(vim.uv.fs_stat(t.store.json_path(t.rp)), nil)
+  end,
 }

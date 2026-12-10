@@ -115,6 +115,29 @@ local function sync(bufnr, st, data)
   end
 end
 
+-- 보관 대상 처리: sent 는 삭제, 그 외는 archived (삭제한 개수 반환)
+local function retire(d, should)
+  local kept, removed = {}, 0
+  for _, c in ipairs(d.comments) do
+    if should(c) and c.status == "sent" then
+      removed = removed + 1
+    else
+      if should(c) then
+        c.status = "archived"
+      end
+      kept[#kept + 1] = c
+    end
+  end
+  d.comments = kept
+  return removed
+end
+
+local function notify_removed(n)
+  if n > 0 then
+    vim.notify(("annot: 전송된 코멘트 %d개 정리"):format(n), vim.log.levels.INFO)
+  end
+end
+
 -- 추적 상태 확보 (미추적 또는 파일명 변경 시 attach)
 local function ensure(bufnr)
   local st = state[bufnr]
@@ -179,14 +202,14 @@ function M.attach(bufnr)
     end
     if need then
       -- 디스크 최신 JSON 기준 재판정
+      local removed = 0
       data = store.update(path, function(d)
-        for _, c in ipairs(d.comments) do
-          if stale(d, c) then
-            c.status = "archived"
-          end
-        end
+        removed = retire(d, function(c)
+          return stale(d, c)
+        end)
         d.file_hash = hash
       end)
+      notify_removed(removed)
     end
   end
   st.data = data
@@ -232,22 +255,24 @@ function M.on_write(bufnr, written)
     ranges[id] = c and mark_range(bufnr, c, mark_id) or false
   end
   local hash = store.file_hash(st.path)
+  local removed = 0
   commit(bufnr, st, function(d)
     local changed = d.file_hash ~= hash
     for _, c in ipairs(d.comments) do
-      if c.status ~= "archived" then
-        local r = ranges[c.id]
-        if r then
-          c.range = r
-          c.dirty = false
-        elseif r == false or changed then
-          -- 범위 삭제 또는 이 버퍼가 모르는 코멘트(내용 변경 시)
-          c.status = "archived"
-        end
+      local r = ranges[c.id]
+      if c.status ~= "archived" and r then
+        c.range = r
+        c.dirty = false
       end
     end
+    -- 범위 삭제 또는 이 버퍼가 모르는 코멘트(내용 변경 시) 보관, sent 는 삭제
+    removed = retire(d, function(c)
+      local r = ranges[c.id]
+      return c.status ~= "archived" and not r and (r == false or changed)
+    end)
     d.file_hash = hash
   end)
+  notify_removed(removed)
   M.redraw(bufnr)
 end
 
