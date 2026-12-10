@@ -81,7 +81,8 @@ palette = 2=#a1c57d
 # Yellow
 palette = 3=#e6da73
 # Blue
-palette = 4=#004aff
+# palette = 4=#004aff
+palette = 4=#009aff
 # Purple(Magenta)
 palette = 5=#d89676
 # Cyan
