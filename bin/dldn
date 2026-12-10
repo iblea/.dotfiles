@@ -2,4 +2,4 @@
 
 export CLAUDE_CONFIG_DIR="$HOME/.claude-work"
 
-cld "$@"
+dld "$@"

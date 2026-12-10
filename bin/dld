@@ -324,7 +324,6 @@ fi
 # 고유한 세션 이름 생성 (타임스탬프 + 프로세스 ID)
 SESSION_NAME="claude_$(date +%s)_$$"
 TMUX_CONF="$HOME/.dotfiles/tmux/tmux.aiagent.conf"
-export CLAUDE_CONFIG_DIR="$WORKING_DIR"
 
 
 if [ -z "$TMUX" ]; then
