@@ -19,6 +19,12 @@ function M.confirm(msg)
   return vim.fn.confirm(msg, "&Yes\n&No", 2) == 1
 end
 
+-- 단어 입력 확인 (정확히 word 입력 시만 true, 빈 입력/Esc/<C-c>는 false)
+function M.confirm_word(msg, word)
+  local ok, answer = pcall(vim.fn.input, msg)
+  return ok and vim.trim(answer or "") == word
+end
+
 -- 실제 파일 버퍼 판정: 거부 시 false + 사유
 function M.is_real_file(bufnr)
   local name = api.nvim_buf_get_name(bufnr)
@@ -158,7 +164,7 @@ local function ask_target(target, cb)
   if target and target ~= "" then
     return cb(target)
   end
-  local opts = { prompt = "annot send (W | W.P | .P | %id): " }
+  local opts = { prompt = "annot send (W | W.P | .P | %id, 빈 입력 = .1): " }
   local last = tmux.last_pane
   local info = last and tmux.describe(last)
   if info and info.id == last then
@@ -199,9 +205,13 @@ function M.send(target)
     end
   end
   ask_target(target, function(input)
-    if not input or vim.trim(input) == "" then
+    if not input then
       M.notify("취소")
       return
+    end
+    -- 빈 입력은 .1 처리
+    if vim.trim(input) == "" then
+      input = ".1"
     end
     local pane_id, err = tmux.resolve(input)
     if not pane_id then
@@ -215,8 +225,8 @@ function M.send(target)
     end
     -- 새 pane 또는 직전 전송 이후 실행 프로그램이 바뀐 pane은 확인
     if pane_id ~= tmux.last_pane or tmux.agent_key(pane_id) ~= tmux.last_agent then
-      local msg = ("-> %s (%s, agent=%s, cwd=%s) 로 보낼까?"):format(pane_id, info.label, tmux.agent_key(pane_id) or "-", info.cwd)
-      if not M.confirm(msg) then
+      local msg = ("-> %s (%s, agent=%s, cwd=%s) 로 보내려면 send 입력: "):format(pane_id, info.label, tmux.agent_key(pane_id) or "-", info.cwd)
+      if not M.confirm_word(msg, "send") then
         M.notify("취소")
         return
       end

@@ -24,11 +24,15 @@ local function with_env(opts, fn)
     local t = {
       srv = srv, cfg = cfg, buf = buf, path = path, actions = actions,
       tmux = require("annot.tmux"), track = require("annot.track"), store = require("annot.store"),
-      confirms = {}, inputs = {}, notes = {}, answer = true, input_reply = nil,
+      confirms = {}, words = {}, inputs = {}, notes = {}, answer = true, word_answer = true, input_reply = nil,
     }
     actions.confirm = function(msg)
       t.confirms[#t.confirms + 1] = msg
       return t.answer
+    end
+    actions.confirm_word = function(msg, word)
+      t.words[#t.words + 1] = { msg = msg, word = word }
+      return t.word_answer
     end
     vim.ui.input = function(o, cb)
       t.inputs[#t.inputs + 1] = o
@@ -140,12 +144,13 @@ T.test_send_new_target_confirms = function()
       local i = t.tmux.describe(pane2)
       return i and i.cmd:match("cat$")
     end, 50)
-    t.confirms = {}
+    t.words = {}
     t.input_reply = t.wp(pane2)
     t.actions.send()
-    H.eq(#t.confirms, 1)
+    H.eq(#t.words, 1)
+    H.eq(t.words[1].word, "send")
     local info = t.tmux.describe(pane2)
-    H.eq(t.confirms[1], ("-> %s (%s, agent=%s, cwd=%s) 로 보낼까?"):format(pane2, info.label, t.tmux.agent_key(pane2), info.cwd))
+    H.eq(t.words[1].msg, ("-> %s (%s, agent=%s, cwd=%s) 로 보내려면 send 입력: "):format(pane2, info.label, t.tmux.agent_key(pane2), info.cwd))
     vim.wait(1500, function()
       return (H.read(out2) or "") ~= ""
     end, 50)
@@ -388,17 +393,68 @@ T.test_send_new_target_rejected = function()
     local out2 = vim.fn.tempname()
     local pane2 = vim.trim((t.tmux.run({ "split-window", "-d", "-t", t.srv.self, "-P", "-F", "#{pane_id}", "cat > " .. out2 })))
     H.ok(wait_cmd(t, pane2, "cat"), "pane2 cat 대기")
-    t.confirms = {}
-    t.answer = false
+    t.words = {}
+    t.word_answer = false
     t.actions.send(t.wp(pane2))
-    H.eq(#t.confirms, 1)
-    H.ok(t.confirms[1]:find(pane2, 1, true), t.confirms[1])
+    H.eq(#t.words, 1)
+    H.ok(t.words[1].msg:find(pane2, 1, true), t.words[1].msg)
     vim.wait(400)
     H.eq(H.read(out2) or "", "", "새 pane 입력 없음")
     H.eq(H.read(t.srv.out), first_out, "기존 pane 추가 입력 없음")
     H.eq(#exports(t), 1, "새 export 없음")
     H.eq(status_of(t, "셋째"), "pending")
     H.eq(t.tmux.last_pane, t.srv.agent)
+  end)
+end
+
+-- confirm_word: send 입력만 통과 (stub vim.fn.input)
+T.test_confirm_word = function()
+  local actions = require("annot.actions")
+  local real = vim.fn.input
+  local function run(reply)
+    vim.fn.input = function()
+      if type(reply) == "function" then
+        return reply()
+      end
+      return reply
+    end
+    local ok, r = pcall(actions.confirm_word, "m", "send")
+    vim.fn.input = real
+    H.ok(ok, tostring(r))
+    return r
+  end
+  H.eq(run("send"), true)
+  H.eq(run("  send  "), true)
+  H.eq(run("y"), false)
+  H.eq(run(""), false)
+  H.eq(run("SEND"), false)
+  H.eq(run(function() error("Keyboard interrupt") end), false)
+end
+
+-- 빈 pane 입력 = .1
+T.test_send_empty_input_means_dot1 = function()
+  with_env(nil, function(t)
+    t.add(2, "첫째")
+    t.input_reply = ""
+    t.actions.send()
+    local want = t.tmux.resolve(".1")
+    H.eq(want, t.srv.agent)
+    H.eq(#t.words, 1)
+    H.ok(t.words[1].msg:find(want, 1, true), t.words[1].msg)
+    H.ok(t.out():find("리뷰 코멘트", 1, true), "agent pane 도착 필요")
+    H.eq(t.tmux.last_pane, want)
+  end)
+end
+
+T.test_send_nil_input_cancels = function()
+  with_env(nil, function(t)
+    t.add(2, "첫째")
+    t.input_reply = nil
+    t.actions.send()
+    H.eq(#t.words, 0)
+    nothing_sent(t)
+    H.eq(t.notes[#t.notes].msg, "annot: 취소")
+    H.eq(t.data().comments[1].status, "pending")
   end)
 end
 
@@ -416,11 +472,11 @@ T.test_send_same_pane_cmd_changed_confirms = function()
     H.eq(code, 0)
     H.ok(wait_cmd(t, t.srv.agent, "tee"), "tee 실행 대기")
     t.add(3, "셋째")
-    t.confirms = {}
-    t.answer = false
+    t.words = {}
+    t.word_answer = false
     t.actions.send(wp)
-    H.eq(#t.confirms, 1, "cmd 변경 시 확인 필요")
-    H.ok(t.confirms[1]:find("agent=-", 1, true), t.confirms[1])
+    H.eq(#t.words, 1, "cmd 변경 시 확인 필요")
+    H.ok(t.words[1].msg:find("agent=-", 1, true), t.words[1].msg)
     vim.wait(400)
     H.eq(H.read(out2) or "", "", "거절 후 입력 없음")
     H.eq(#exports(t), 1, "새 export 없음")
@@ -438,16 +494,16 @@ T.test_send_launcher_agent_changed_confirms = function()
     H.ok(vim.wait(3000, function() return t.tmux.agent_key(p) ~= nil end, 50), "cat 에이전트 대기")
     t.add(2, "첫째")
     t.actions.send(t.wp(p))
-    H.eq(#t.confirms, 1)
+    H.eq(#t.words, 1)
     H.eq(t.tmux.last_pane, p)
-    t.confirms = {}
+    t.words = {}
     local _, code = t.tmux.run({ "respawn-pane", "-k", "-t", p, "sh -c 'tee " .. o2 .. "; :'" })
     H.eq(code, 0)
     H.ok(vim.wait(3000, function() return t.tmux.agent_key(p) == "tee" end, 50), "tee 대기")
     t.add(3, "셋째")
     t.actions.send(t.wp(p))
-    H.eq(#t.confirms, 1, "에이전트 교체 시 확인 필요")
-    H.ok(t.confirms[1]:find("agent=tee", 1, true), t.confirms[1])
+    H.eq(#t.words, 1, "에이전트 교체 시 확인 필요")
+    H.ok(t.words[1].msg:find("agent=tee", 1, true), t.words[1].msg)
   end)
 end
 
