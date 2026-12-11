@@ -117,7 +117,7 @@ GIT_SYM_MODIFIED="!"   # modified (unstaged) files
 GIT_SYM_UNTRACKED="?"  # untracked files
 GIT_SYM_CONFLICT="~"   # conflicted files
 
-VIRTUAL_CTX_K=200    # 1M 모델에서 가상 컨텍스트 제한 (K 토큰 단위, 0이면 실제 1M 기준 사용)
+VIRTUAL_CTX_K=0      # 1M 모델에서 가상 컨텍스트 제한 (K 토큰 단위, 0이면 실제 1M 기준 사용)
 PATH_TRUNCATE_LEFT=40
 
 KERNEL_TYPE=$(uname -s)
@@ -142,7 +142,7 @@ colored_bar() {
     local color
     if [ "$percent" -ge 85 ] 2>/dev/null; then
         color="$C_RED"
-    elif [ "$percent" -ge 70 ] 2>/dev/null; then
+    elif [ "$percent" -ge 60 ] 2>/dev/null; then
         color="$C_YELLOW"
     else
         color="$C_GREEN"
@@ -154,7 +154,7 @@ get_remaining_color() {
     local remaining=${1:-100}
     if [ "$remaining" -lt 10 ] 2>/dev/null; then
         echo "$C_RED"
-    elif [ "$remaining" -lt 20 ] 2>/dev/null; then
+    elif [ "$remaining" -le 40 ] 2>/dev/null; then
         echo "$C_YELLOW"
     else
         echo "$C_GREEN"
