@@ -1,5 +1,5 @@
 {
-  "model": "Gemini 4 Hydrogen (XHigh)",
+  "model": "Gemini 4 Neon (XHigh)",
   "runningLightSpeed": "fast",
   "verbosity": "high",
   "statusLine": {

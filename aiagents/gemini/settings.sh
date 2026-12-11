@@ -30,12 +30,15 @@ ln -s "$HOME/.dotfiles/aiagents/gemini/cli/keybindings.json" "$curpath/cli/keybi
 ln -s "$HOME/.dotfiles/prompt/agents"
 ln -s "$HOME/.dotfiles/prompt/skills"
 
-echo ""
-echo ""
+echo
+echo
 echo "If you want to copy setting file, execute below command."
 echo "cp -r $script_path/cli/settings.json ./cli"
-echo ""
+echo "vimdiff $script_path/cli/settings.json ./cli/settings.json"
+echo
 echo "If you want to copy mcp file, execute below command."
 echo "cp -r $script_path/config/mcp_config.json ./config"
+echo "vimdiff $script_path/config/mcp_config.json ./config/mcp_config.json"
+echo
 echo "done!"
 
