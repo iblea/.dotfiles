@@ -70,7 +70,7 @@ for (( i=1; i<=$#; i++ )); do
     opt="${!i}"
     if [[ "${opt}" = "cc" ]] || [[ "${opt}" = "-cc" ]]; then
         clear;clear
-        set -- "${@:1:i-1}" "${@:i+1}"
+        # set -- "${@:1:i-1}" "${@:i+1}"
     elif [[ "$opt" = "--dan" ]] || [[ "$opt" = "-d" ]] || [[ "$opt" = "dan" ]] || [[ "$opt" = "-y" ]] || [[ "$opt" = "--yolo" ]] || [[ "$opt" = "yolo" ]]; then
         OTHER_OPTS+=("--dangerously-skip-permissions")
     elif [[ "$opt" = "-r" ]]; then
@@ -90,13 +90,15 @@ for (( i=1; i<=$#; i++ )); do
         fi
         cd "$opt"
     elif [[ "${opt}" = "--gemini_dir" ]]; then
-        set -- "${@:1:i-1}" "${@:i+1}"
+        # set -- "${@:1:i-1}" "${@:i+1}"
+		((i++))
         WORKING_GEMINI_CUSTOM_DIR="${!i}"
-        set -- "${@:1:i-1}" "${@:i+1}"
+        # set -- "${@:1:i-1}" "${@:i+1}"
     elif [[ "${opt}" = "--app_data_dir" ]]; then
-        set -- "${@:1:i-1}" "${@:i+1}"
+        # set -- "${@:1:i-1}" "${@:i+1}"
+		((i++))
         WORKING_GEMINI_CUSTOM_DATA_DIR="${!i}"
-        set -- "${@:1:i-1}" "${@:i+1}"
+        # set -- "${@:1:i-1}" "${@:i+1}"
     elif [[ "${opt}" = "vs" ]] || [[ "${opt}" = "-vs" ]] || [[ "${opt}" = "vsc" ]] || [[ "${opt}" = "-vsc" ]]; then
         if [ -n "$GIT_ASKPASS" ]; then
             export EDITOR="code"

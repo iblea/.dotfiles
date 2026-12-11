@@ -51,7 +51,7 @@ for (( i=1; i<=$#; i++ )); do
         fi
     elif [[ "${opt}" = "cc" ]] || [[ "${opt}" = "-cc" ]]; then
         clear;clear
-        set -- "${@:1:i-1}" "${@:i+1}"
+        # set -- "${@:1:i-1}" "${@:i+1}"
     elif [[ "$opt" = "-r" ]] || [[ "$opt" = "--resume" ]]; then
         OTHER_OPTS+=("resume")
     elif [[ "$opt" = "--dan" ]] || [[ "$opt" = "-d" ]] || [[ "$opt" = "dan" ]] || [[ "$opt" = "-y" ]] || [[ "$opt" = "--yolo" ]] || [[ "$opt" = "yolo" ]]; then

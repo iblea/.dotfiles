@@ -62,11 +62,11 @@ if [ $# -ge 1 ]; then
         opt="${!i}"
         if [[ "${opt}" = "cc" ]] || [[ "${opt}" = "-cc" ]]; then
             clear;clear
-            set -- "${@:1:i-1}" "${@:i+1}"
+            # set -- "${@:1:i-1}" "${@:i+1}"
         elif [[ "${opt}" = "n" ]]; then
             WORKING_DIR="$HOME/.claude-work"
             export CLAUDE_CONFIG_DIR="$WORKING_DIR"
-            set -- "${@:1:i-1}" "${@:i+1}"
+            # set -- "${@:1:i-1}" "${@:i+1}"
         elif [[ "$opt" = "--dan" ]] || [[ "$opt" = "-d" ]] || [[ "$opt" = "dan" ]] || [[ "$opt" = "-y" ]] || [[ "$opt" = "--yolo" ]]; then
             OTHER_OPTS+=("--dangerously-skip-permissions")
             DANGEROUS_SKIP=1
@@ -110,14 +110,14 @@ if [ $# -ge 1 ]; then
         elif [[ "${opt}" = "p" ]]; then
             NON_INTERACTIVE=11
             # remove p
-            set -- "${@:1:i-1}" "${@:i+1}"
+            # set -- "${@:1:i-1}" "${@:i+1}"
             break
         elif [[ "${opt}" = "-p" ]] || [[ "${opt}" = "--print" ]]; then
             OTHER_OPTS+=("-p")
             NON_INTERACTIVE=1
         elif [[ "${opt}" = "ws" ]] || [[ "${opt}" = "-ws" ]]; then
             WEBSOCKET_SRV=1
-            set -- "${@:1:i-1}" "${@:i+1}"
+            # set -- "${@:1:i-1}" "${@:i+1}"
         elif [[ "${opt}" = "vs" ]] || [[ "${opt}" = "-vs" ]] || [[ "${opt}" = "vsc" ]] || [[ "${opt}" = "-vsc" ]]; then
             if [ -n "$GIT_ASKPASS" ]; then
                 export EDITOR="code"
