@@ -112,7 +112,7 @@
     per_directory_history   # Oh My Zsh per-directory-history local/global indicator
     # cpu_arch              # CPU architecture
     # time                    # current time
-    future_zsh              # custom future_zsh script output
+    # future_zsh              # custom future_zsh script output
 
     # =========================[ Line #2 ]=========================
     newline

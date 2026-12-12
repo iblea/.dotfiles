@@ -916,7 +916,8 @@ function svnconflict() {
     svn resolve --accept=working "$@"
 }
 
-alias cc='clear'
+alias cc='clear; clear;'
+alias cls='clear; clear;'
 
 function rmvimtmp() {
     find . -name ".*.sw*" -type f -exec rm -rf {} \;
