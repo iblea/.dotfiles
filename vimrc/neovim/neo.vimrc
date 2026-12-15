@@ -201,7 +201,7 @@ func! WinEnterFunction()
           \ || l:dir =~# '^/private/tmp'
           \ || l:dir =~# ('^' . expand('$HOME/.codex/editor'))
           \ || l:dir =~# ('^' . expand('$HOME/.claude/editor'))
-          \ || l:dir =~# ('^' . expand('$HOME/.notepad/note') . '\(/\|$\)')
+          \ || l:dir =~# ('^' . expand('$HOME/.dotfiles/.tmp/note') . '\(/\|$\)')
         return
     endif
     if l:dir =~# '/\.local/share/nvim/leetcode'

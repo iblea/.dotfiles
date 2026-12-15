@@ -8,3 +8,6 @@ env_custom/*
 env_custom/**/*
 !env_custom/*.sample
 
+
+/.tmp/**
+!/.tmp/.gitkeep

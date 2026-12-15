@@ -54,7 +54,7 @@ if [ "$dated" -eq 0 ]; then
     [ "${#titles[@]}" -gt 0 ] && die_usage "title requires -d"
 fi
 
-notes_path="$HOME/.notepad/note"
+notes_path="$HOME/.dotfiles/.tmp/note"
 note_dir="$notes_path"
 filename="tmp.txt"
 

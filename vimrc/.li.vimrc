@@ -353,7 +353,7 @@ func! WinEnterFunction()
           \ || l:dir =~# '^/var/folders/'
           \ || l:dir =~# '^/tmp'
           \ || l:dir =~# '^/private/tmp'
-          \ || l:dir =~# ('^' . expand('$HOME/.notepad/note') . '\(/\|$\)')
+          \ || l:dir =~# ('^' . expand('$HOME/.dotfiles/.tmp/note') . '\(/\|$\)')
         return
     endif
     " silent! execute 'cd' l:dir
