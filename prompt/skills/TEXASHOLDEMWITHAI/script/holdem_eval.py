@@ -468,6 +468,12 @@ def cmd_control(args):
     if len(p1) != 2 or len(p2) != 2:
         raise ValueError('control에서 양쪽 핸드를 읽지 못함')
     board = parse_cards(' '.join(d.get('board') or []))
+    # 실제로 깔린 카드만 허용 (안 깔린 턴·리버 노출 방지)
+    full = d.get('board_full')
+    if isinstance(full, list):
+        shown = set(parse_cards(' '.join(x.get('card', '') for x in full if x.get('revealed') is True)))
+        if not set(board) <= shown:
+            raise ValueError('보드에 아직 안 깔린 카드가 섞여 있음 → 출력하지 않음')
     validate(board, p1 + p2 + board)
 
     winner = res.get('winner')

@@ -4,7 +4,7 @@
 #   wait_changed.sh [2p]        2p(AI) 차례 대기 (기본)
 #   wait_changed.sh <LAST_SEQ>  seq가 LAST_SEQ에서 바뀌면 종료
 # 주소: 환경변수 BASE (기본 https://holdem.iasdf.com)
-# 출력: 종료 시점의 changed 응답 2줄 (rc=5면 3행에 감지한 제안 줄 추가)
+# 출력: 종료 시점의 changed 응답 (rc=6이면 3행이 analyze 줄, rc=5면 1·2행 + 3행에 감지한 제안 줄)
 # 종료 코드:
 #   0 = 2p 차례 (seq 모드: seq 바뀜)
 #   1 = 60초 동안 해당 없음
@@ -12,6 +12,7 @@
 #   3 = 판 종료 (1p win / 2p win / draw), 대기 중 seq가 바뀐 경우만
 #   4 = 게임 종료 또는 게임 없음 (gg / none)
 #   5 = 사람의 제안 (practice: offered / reveal: offered)
+#   6 = 사람의 분석 요청 (changed 3행 analyze: 1p), 대기 중 seq가 바뀐 경우만 (남아 있는 지난 요청 무시)
 set -u
 
 B=${BASE:-https://holdem.iasdf.com}
@@ -61,14 +62,14 @@ while [ $((end - SECONDS)) -gt 0 ]; do
           *' gg'|none) rc=4 ;;
           1p) offered && rc=5 ;;
           '1p win'|'2p win'|draw)
-            if offered; then rc=5
+            if [ "$Q" != "$LAST" ] && grep -q '^analyze: 1p' "$F"; then rc=6
+            elif offered; then rc=5
             elif [ "$Q" != "$LAST" ]; then rc=3
             fi ;;
         esac
       fi
       if [ -n "$rc" ]; then
-        cat "$F"
-        [ "$rc" = 5 ] && echo "$P"
+        if [ "$rc" = 5 ]; then head -n2 "$F"; echo "$P"; else cat "$F"; fi
         exit "$rc"
       fi
     fi
