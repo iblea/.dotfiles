@@ -39,6 +39,19 @@ if [ -n "$VSCODE_INJECTION" ]; then
     WEBSOCKET_SRV=0
 fi
 
+# `! gld restart [cc]` 재시작 지원
+source "$HOME/.dotfiles/script/aiagent_restart.sh"
+OPTS_DROP="-c --continue -r --resume --conversation -i --prompt-interactive --new-project"
+OPTS_ONE="--add-dir --agent --effort --log-file --mode --model --project --settings"
+OPTS_MANY=""
+# `!` 셸에 대화 ID가 없어 agy가 열어둔 대화 잠금 파일에서 추출
+get_session_id() { lsof -p "$1" -Fn 2>/dev/null | sed -n 's|^n.*/presence/\([^/]*\)\.lock$|\1|p' | head -1; }
+start_agent() { $BIN_PATH "${WORKING_DIR_OPTS[@]}" "${OTHER_OPTS[@]}"; }
+resume_agent() { $BIN_PATH "${WORKING_DIR_OPTS[@]}" "${RESTART_OPTS[@]}" --conversation "$1"; }
+if [[ "$1" = "restart" ]]; then
+    request_restart "${@:2}"
+fi
+
 if [ $# -eq 1 ]; then
     if [[ "$1" = "-h" ]] || [[ "$1" = "--help" ]]; then
         $BIN_PATH ${WORKING_DIR_OPTS[@]} --help
@@ -182,12 +195,12 @@ if [ -z "$TMUX" ]; then
         sleep 0.3
         printf '\033]2;@ %s\033\\' "$AIAGENTCODE"
         export EDITOR="$EDITOR"
-        $BIN_PATH "${WORKING_DIR_OPTS[@]}" "${OTHER_OPTS[@]}"
+        run_agent
         _ret=$?
         printf '\033]2;__AIDM_CLEANUP__\033\\'
         exit $_ret
     fi
-    $BIN_PATH "${WORKING_DIR_OPTS[@]}" "${OTHER_OPTS[@]}"
+    run_agent
     exit $?
 fi
 
@@ -212,7 +225,7 @@ fi
 export EDITOR="$EDITOR";
 tmux set-option -p @is_aiagent_code 1 2>/dev/null
 
-$BIN_PATH "${WORKING_DIR_OPTS[@]}" "${OTHER_OPTS[@]}"
+run_agent
 _ret=$?
 tmux set-option -pu @is_aiagent_code 2>/dev/null
 exit $_ret

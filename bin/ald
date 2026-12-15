@@ -10,6 +10,27 @@ PI_OPT=""
 DEFAULT_EDITOR="vi"
 export PI_ALIAS_FILE="$HOME/.dotfiles/.aliases"
 
+# `! ald restart [cc]` 재시작 지원
+source "$HOME/.dotfiles/script/aiagent_restart.sh"
+OPTS_DROP="-c --continue -r --resume --session --session-id --fork"
+OPTS_ONE="--provider --model --api-key --system-prompt --append-system-prompt --mode --session-dir --agent-dir \
+ -n --name --models -t --tools -xt --exclude-tools --thinking -e --extension --skill --prompt-template \
+ --theme --use-theme --tui-mode"
+OPTS_MANY=""
+# pi 확장 restart-session.ts가 설정한 세션 파일 경로
+get_session_id() { echo "$ALD_SESSION_FILE"; }
+start_agent() { pi ${OTHER_OPTS[@]}; }
+resume_agent() {
+    # 대화가 없는 세션은 파일 미생성, 새 세션으로 시작
+    if [ -f "$1" ]; then
+        RESTART_OPTS+=("--session" "$1")
+    fi
+    pi "${RESTART_OPTS[@]}"
+}
+if [[ "$1" = "restart" ]]; then
+    request_restart "${@:2}"
+fi
+
 if [ $# -eq 1 ]; then
     if [[ "$1" = "-h" ]] || [[ "$1" = "--help" ]]; then
         pi --help
@@ -132,12 +153,12 @@ if [ -z "$TMUX" ]; then
         sleep 0.3
         printf '\033]2;@ %s\033\\' "$AIAGENTCODE"
         export EDITOR="$EDITOR"
-        pi ${OTHER_OPTS[@]}
+        run_agent
         _ret=$?
         printf '\033]2;__AIDM_CLEANUP__\033\\'
         exit $_ret
     fi
-    pi ${OTHER_OPTS[@]}
+    run_agent
     exit $?
 fi
 
@@ -163,7 +184,7 @@ fi
 export EDITOR="$EDITOR";
 tmux set-option -p @is_aiagent_code 1 2>/dev/null
 
-pi ${OTHER_OPTS[@]}
+run_agent
 _ret=$?
 tmux set-option -pu @is_aiagent_code 2>/dev/null
 exit $_ret

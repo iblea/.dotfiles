@@ -17,6 +17,23 @@ fi
 DEFAULT_EDITOR="vi"
 export CODEX_ALIAS_FILE="$HOME/.dotfiles/.aliases"
 
+# `! cld restart [cc]` 재시작 지원
+source "$HOME/.dotfiles/script/aiagent_restart.sh"
+OPTS_DROP="--last --all --include-non-interactive -i --image --worktree"
+OPTS_ONE="--config --enable --disable --remote --remote-auth-token-env --env -m --model --local-provider \
+ -p --profile -s --sandbox -C --cd --add-dir -a --ask-for-approval"
+OPTS_MANY=""
+get_session_id() { echo "$CODEX_THREAD_ID"; }
+start_agent() { codex "${OTHER_OPTS[@]}"; }
+resume_agent() {
+    # codex는 SIGTERM 종료 시 터미널 모드 미복원 (키보드 확장, 포커스 감지, 붙여넣기 모드, 커서)
+    printf '\033[<u\033[?1004l\033[?2004l\033[?25h'
+    codex resume "${RESTART_OPTS[@]}" "$1"
+}
+if [[ "$1" = "restart" ]]; then
+    request_restart "${@:2}"
+fi
+
 if [ $# -eq 1 ]; then
     if [[ "$1" = "-h" ]] || [[ "$1" = "--help" ]]; then
         codex --help
@@ -138,12 +155,12 @@ if [ -z "$TMUX" ]; then
         sleep 0.3
         printf '\033]2;@ %s\033\\' "$AIAGENTCODE"
         export EDITOR="$EDITOR"
-        codex "${OTHER_OPTS[@]}"
+        run_agent
         _ret=$?
         printf '\033]2;__AIDM_CLEANUP__\033\\'
         exit $_ret
     fi
-    codex "${OTHER_OPTS[@]}"
+    run_agent
     exit $?
 fi
 
@@ -168,7 +185,7 @@ fi
 export EDITOR="$EDITOR";
 tmux set-option -p @is_aiagent_code 1 2>/dev/null
 
-codex "${OTHER_OPTS[@]}"
+run_agent
 _ret=$?
 tmux set-option -pu @is_aiagent_code 2>/dev/null
 exit $_ret

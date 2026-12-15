@@ -37,6 +37,21 @@ if ! printenv CLAUDE_CONFIG_DIR > /dev/null 2>&1; then
     export CLAUDE_CONFIG_DIR="$WORKING_DIR"
 fi
 
+# `! dld restart [cc]` 재시작 지원
+source "$HOME/.dotfiles/script/aiagent_restart.sh"
+OPTS_DROP="-c --continue -r --resume --session-id --fork-session --from-pr --teleport -w --worktree --tmux"
+OPTS_ONE="--agent --agents --append-system-prompt --append-system-prompt-file --autocompact --debug --debug-file \
+ --effort --fallback-model --model -n --name --permission-mode --plugin-dir --plugin-url --prompt-suggestions \
+ --remote-control --remote-control-session-name-prefix --setting-sources --settings --system-prompt \
+ --system-prompt-file --system-prompt-snapshot"
+OPTS_MANY="--add-dir --allowedTools --allowed-tools --disallowedTools --disallowed-tools --betas --file --mcp-config --tools"
+get_session_id() { echo "$CLAUDE_CODE_SESSION_ID"; }
+start_agent() { claude "${OTHER_OPTS[@]}"; }
+resume_agent() { claude "${RESTART_OPTS[@]}" --resume "$1"; }
+if [[ "$1" = "restart" ]]; then
+    request_restart "${@:2}"
+fi
+
 if [ $# -eq 1 ]; then
     if [[ "$1" = "-h" ]] || [[ "$1" = "--help" ]]; then
         claude --help
@@ -332,12 +347,12 @@ if [ -z "$TMUX" ]; then
         sleep 0.3
         printf '\033]2;@ %s\033\\' "$AIAGENTCODE"
         export EDITOR="$EDITOR"
-        claude "${OTHER_OPTS[@]}"
+        run_agent
         _ret=$?
         printf '\033]2;__AIDM_CLEANUP__\033\\'
         exit $_ret
     fi
-    claude "${OTHER_OPTS[@]}"
+    run_agent
     exit $?
 fi
 
@@ -362,7 +377,7 @@ fi
 export EDITOR="$EDITOR";
 tmux set-option -p @is_aiagent_code 1 2>/dev/null
 
-claude "${OTHER_OPTS[@]}"
+run_agent
 _ret=$?
 tmux set-option -pu @is_aiagent_code 2>/dev/null
 exit $_ret
