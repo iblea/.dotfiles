@@ -159,16 +159,20 @@ esac
 # 커서 이동·검색어 변경 시 삭제 경고 해제
 selected=$(list_sessions | fzf -e --layout=reverse --prompt="$PROMPT_NORMAL" \
     --delimiter=$'\t' --with-nth=1 \
-    --header='모든 디렉토리 세션 (Enter: 해당 디렉토리에서 resume / Ctrl-D 두 번: 삭제)' \
+    --expect=ctrl-f \
+    --header='모든 디렉토리 세션 (Enter: 해당 디렉토리에서 resume / Ctrl-F: 포크 / Ctrl-D 두 번: 삭제)' \
     --bind "ctrl-d:transform($self --ctrl-d {3})" \
     --bind "focus:change-prompt($PROMPT_NORMAL)" \
     --bind "change:change-prompt($PROMPT_NORMAL)") || exit 0
 
-IFS=$'\t' read -r _ cwd sid <<<"$selected"
+# 첫 줄은 누른 키 (Enter면 빈 줄), 둘째 줄은 선택 항목
+{ read -r key; IFS=$'\t' read -r _ cwd sid; } <<<"$selected"
+args=(--resume "$sid")
+[ "$key" = ctrl-f ] && args+=(--fork-session)
 
 cd "$cwd" 2>/dev/null || { echo "allclaude: 디렉토리 없음: $cwd" >&2; exit 1; }
 # dld 경유로 EDITOR·MCP·effort 등 래퍼 설정 적용 (dld 없으면 claude 직접 실행)
 launcher=claude
 command -v dld >/dev/null && launcher=dld
-echo "→ cd $cwd && $launcher --resume $sid"
-exec "$launcher" --resume "$sid"
+echo "→ cd $cwd && $launcher ${args[*]}"
+exec "$launcher" "${args[@]}"
