@@ -167,8 +167,8 @@ selected=$(list_sessions | fzf -e --layout=reverse --prompt="$PROMPT_NORMAL" \
 IFS=$'\t' read -r _ cwd sid <<<"$selected"
 
 cd "$cwd" 2>/dev/null || { echo "allclaude: 디렉토리 없음: $cwd" >&2; exit 1; }
-# cld 경유로 EDITOR·MCP·effort 등 래퍼 설정 적용 (cld 없으면 claude 직접 실행)
+# dld 경유로 EDITOR·MCP·effort 등 래퍼 설정 적용 (dld 없으면 claude 직접 실행)
 launcher=claude
-command -v cld >/dev/null && launcher=cld
+command -v dld >/dev/null && launcher=dld
 echo "→ cd $cwd && $launcher --resume $sid"
 exec "$launcher" --resume "$sid"
