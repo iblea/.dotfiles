@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+# 파일/디렉토리 이름의 유니코드 정규화 형태(NFC/NFD) 변환 (디렉토리는 하위까지 재귀 처리)
+# Case-sensitive APFS는 NFD -> NFC 직접 rename을 무시하므로 임시 이름을 거쳐 변환
+# (nfd2nfc는 해당 볼륨에서 변환 불가)
+import os, sys
+from unicodedata import normalize
+
+args = sys.argv[1:]
+target = args.pop(0) if len(args) >= 2 else "nfc"
+target_path = " ".join(args)
+if not target_path or target not in ("nfc", "nfd"):
+    sys.exit("Wrong Argument\n\nUsage: nfconvertmac [nfc|nfd] <path>")
+
+form = target.upper()
+root = os.path.abspath(target_path)
+converted, errors = [], []
+
+
+def rename(src, dst):
+    tmp = os.path.join(os.path.dirname(src), f".nfconvertmac_{os.getpid()}")
+    os.rename(src, tmp)
+    try:
+        # NFC/NFD 이름을 구분하는 볼륨에서 별개 파일 덮어쓰기 방지
+        if os.path.lexists(dst):
+            raise FileExistsError("target name already exists")
+        os.rename(tmp, dst)
+    except OSError:
+        os.rename(tmp, src)
+        raise
+
+
+def convert(parent, names):
+    renamed = {}
+    for name in names:
+        new = normalize(form, name)
+        if new == name:
+            continue
+        try:
+            rename(os.path.join(parent, name), os.path.join(parent, new))
+            renamed[name] = new
+        except OSError as e:
+            errors.append(f"{os.path.join(parent, name)}: {e}")
+    # 디스크에 저장된 이름으로 실제 변환 여부 검증
+    actual = set(os.listdir(parent)) if renamed else set()
+    for new in renamed.values():
+        path = os.path.join(parent, new)
+        if new in actual:
+            converted.append(path)
+        else:
+            errors.append(f"{path}: name is not stored as {form} on this volume")
+    return [renamed.get(name, name) for name in names]
+
+
+if not os.path.lexists(root):
+    sys.exit(f"No such file or directory: {root}")
+
+print(f"convert target: {target}")
+print(f"convert path: {target_path}\n")
+
+if os.path.isdir(root) and not os.path.islink(root):
+    dev = os.lstat(root).st_dev
+    for parent, dirs, files in os.walk(root, onerror=lambda e: errors.append(str(e))):
+        convert(parent, files)
+        # 다른 볼륨의 하위 디렉토리 제외
+        dirs[:] = [d for d in convert(parent, dirs) if os.lstat(os.path.join(parent, d)).st_dev == dev]
+
+# 입력 경로와 디스크에 저장된 이름의 정규화 형태가 다를 수 있으므로 실제 이름 조회
+parent, base = os.path.split(root)
+names = [n for n in os.listdir(parent) if normalize("NFC", n) == normalize("NFC", base)]
+if names:
+    convert(parent, names)
+else:
+    errors.append(f"{root}: cannot find the name stored on disk")
+
+if converted:
+    print(f"Converted to {form}:")
+    for path in converted:
+        print(f"  {path}")
+for error in errors:
+    print(f"ERROR: {error}", file=sys.stderr)
+if converted or errors:
+    print(f"{len(converted)} converted, {len(errors)} errors")
+else:
+    print("No files need conversion.")
+sys.exit(1 if errors else 0)
