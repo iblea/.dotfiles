@@ -22,7 +22,10 @@
 #     끝의 h/j/k/l : 대상 pane의 왼쪽/아래/위/오른쪽 (생략 시 아래)
 #     번호 생략(.j / W.l 등) : window 전체 기준 가장자리 (방향 필수)
 #     점 없는 입력(N)은 window 번호와 혼동되므로 거부
-#   pane-slot.sh renumber <pane-id>          # 해당 window 번호를 레이아웃 순서(pane_index)로 재정렬 (일회성)
+#   pane-slot.sh renumber <src-pane-id> <y|N>   # src의 window 번호를 레이아웃 순서(pane_index)로 재정렬 (일회성)
+#     y   : 전체를 레이아웃 순서대로 재정렬 (한글 입력 상태의 ㅛ 동일)
+#     N   : src pane이 N번, 나머지는 남은 번호를 레이아웃 순서대로 부여
+#     빈 값은 무시, 그 외 입력은 변경 없이 안내만 표시
 
 sync_slots() {
     local base
@@ -151,16 +154,42 @@ move_target() {
 }
 
 renumber_slots() {
-    # pane_index(레이아웃 트리 순서, pane-base-index부터 빈틈 없음)를 그대로 고정 번호로 덮어씀
+    # pane_index(레이아웃 트리 순서, pane-base-index부터 빈틈 없음) 순서로 고정 번호를 덮어씀
     # (sync hook이 중복 번호 중간 상태를 보지 않도록 한 번의 명령 목록으로 처리)
     # 완료 후 바뀐 번호(기존->새 번호)를 success 메시지로 알림
-    local id idx win old args=() changes=()
+    local src="$1" input="$2" id idx win old i new next ids=() idxs=() olds=() args=() changes=()
+    [ -z "$input" ] && return
     while read -r id idx win old; do
-        [ "$old" != "$idx" ] && changes+=("$old->$idx")
+        ids+=("$id"); idxs+=("$idx"); olds+=("$old")
+    done < <(tmux list-panes -t "$src" -F '#{pane_id} #{pane_index} #{window_id} #{@pane_slot}' 2>/dev/null)
+    [ ${#ids[@]} -eq 0 ] && return
+    win="$(tmux display-message -p -t "$src" '#{window_id}')"
+
+    case "$input" in
+        y|ㅛ) input="" ;;
+        *)
+            # 재정렬 후 존재하는 번호만 허용
+            if ! printf '%s\n' "${idxs[@]}" | grep -qxF -- "$input"; then
+                tmux display-message -d 2000 "renumber failed: use y or ${idxs[0]}-${idxs[${#idxs[@]}-1]}"
+                return
+            fi
+            ;;
+    esac
+
+    # src는 입력 번호, 나머지는 입력 번호를 뺀 번호를 레이아웃 순서대로 부여
+    next="${idxs[0]}"
+    for i in "${!ids[@]}"; do
+        if [ -n "$input" ] && [ "${ids[i]}" = "$src" ]; then
+            new="$input"
+        else
+            [ "$next" = "$input" ] && next=$((next + 1))
+            new="$next"
+            next=$((next + 1))
+        fi
+        [ "${olds[i]}" != "$new" ] && changes+=("${olds[i]}->$new")
         [ ${#args[@]} -gt 0 ] && args+=(\;)
-        args+=(set-option -p -t "$id" @pane_slot "$idx" \; set-option -p -t "$id" @pane_slot_win "$win")
-    done < <(tmux list-panes -t "$1" -F '#{pane_id} #{pane_index} #{window_id} #{@pane_slot}' 2>/dev/null)
-    [ ${#args[@]} -eq 0 ] && return
+        args+=(set-option -p -t "${ids[i]}" @pane_slot "$new" \; set-option -p -t "${ids[i]}" @pane_slot_win "$win")
+    done
     tmux "${args[@]}" \; display-message -d 2000 "success! ${changes[*]:-(already sorted)}"
 }
 
@@ -168,9 +197,9 @@ case "$1" in
     sync) sync_slots ;;
     swap) swap_target "$2" "$3" ;;
     move) move_target "$2" "$3" ;;
-    renumber) renumber_slots "$2" ;;
+    renumber) renumber_slots "$2" "$3" ;;
     *)
-        echo "Usage: pane-slot.sh sync | swap <src-pane-id> <slot> | move <src-pane-id> <slot> | renumber <pane-id>" >&2
+        echo "Usage: pane-slot.sh sync | swap <src-pane-id> <slot> | move <src-pane-id> <slot> | renumber <src-pane-id> <y|N>" >&2
         exit 1
         ;;
 esac
