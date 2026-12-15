@@ -1,0 +1,13 @@
+#!/bin/bash
+# 현재 agent를 실행한 wrapper(dld / cld / gld / ald)를 찾아 `<wrapper> restart [cc]` 실행
+# agent 입력창에서 `! restartai [cc]` 로 사용
+
+source "$HOME/.dotfiles/script/aiagent_restart.sh"
+
+if ! find_wrapper; then
+    echo "dld / cld / gld / ald로 실행한 agent 안에서만 사용 가능 (! restartai [cc])"
+    exit 1
+fi
+
+name="${RESTART_FILE##*/}"
+exec "$HOME/.dotfiles/bin/${name%.restart.*}" restart "$@"

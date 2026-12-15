@@ -1,6 +1,7 @@
 #!/bin/bash
 # dld / cld / gld / ald 공통 재시작 처리 (source 전용)
 # agent 입력창에서 `! <wrapper> restart [cc]` 로 사용, cc는 화면 정리 후 재시작
+# `! restartai [cc]` 는 현재 wrapper를 찾아 같은 명령 실행
 #
 # wrapper에서 정의할 항목
 #   get_session_id <agent PID>  현재 세션 ID 출력
@@ -12,6 +13,19 @@
 # 실행 중인 wrapper별 표식 파일: <wrapper 이름>.restart.<wrapper PID>, 내용이 있으면 재시작 요청
 RESTART_DIR="$HOME/.cache/aiagent"
 
+# 가장 가까운 wrapper 탐색: 표식 파일 = RESTART_FILE, 그 직속 자식(agent) PID = AGENT_PID
+# 환경변수를 `!` 셸에 넘기지 않는 agent가 있어 조상 프로세스로 확인
+find_wrapper() {
+    local ppid
+    AGENT_PID=$$
+    while [ "${AGENT_PID:-0}" -gt 1 ]; do
+        ppid=$(ps -o ppid= -p "$AGENT_PID" | tr -d ' ')
+        RESTART_FILE=$(compgen -G "$RESTART_DIR/*.restart.$ppid") && return 0
+        AGENT_PID=$ppid
+    done
+    return 1
+}
+
 # 재시작 요청을 기록하고 현재 agent 종료
 request_restart() {
     local name="${0##*/}"
@@ -20,27 +34,20 @@ request_restart() {
         exit 1
     fi
 
-    # 가장 가까운 wrapper 탐색, 그 직속 자식 = agent
-    # 환경변수를 `!` 셸에 넘기지 않는 agent가 있어 조상 프로세스로 확인
-    local pid=$$ ppid restart_file session_id
-    while [ "${pid:-0}" -gt 1 ]; do
-        ppid=$(ps -o ppid= -p "$pid" | tr -d ' ')
-        restart_file=$(compgen -G "$RESTART_DIR/*.restart.$ppid") && break
-        pid=$ppid
-    done
-    if [[ "$restart_file" != "$RESTART_DIR/$name.restart."* ]]; then
+    if ! find_wrapper || [[ "$RESTART_FILE" != "$RESTART_DIR/$name.restart."* ]]; then
         echo "${name}로 실행한 agent 안에서만 사용 가능 (! $name restart)"
         exit 1
     fi
 
-    session_id=$(get_session_id "$pid")
+    local session_id
+    session_id=$(get_session_id "$AGENT_PID")
     if [ -z "$session_id" ]; then
         echo "현재 세션 ID를 찾지 못함"
         exit 1
     fi
 
-    printf '%s\n%s\n' "${1#-}" "$session_id" > "$restart_file" || exit 1
-    kill -TERM "$pid" || { : > "$restart_file"; exit 1; }
+    printf '%s\n%s\n' "${1#-}" "$session_id" > "$RESTART_FILE" || exit 1
+    kill -TERM "$AGENT_PID" || { : > "$RESTART_FILE"; exit 1; }
     exit 0
 }
 
