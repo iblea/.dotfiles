@@ -7,6 +7,11 @@ PROMPT_PATH="${HOME}/.dotfiles/prompt/global_prompt.md"
 # Drain stdin so the hook runner does not hit a broken pipe.
 cat >/dev/null
 
+if [ "${AGY_NO_GLOBAL_PROMPT:-}" = "1" ]; then
+  printf '{}\n'
+  exit 0
+fi
+
 if [ ! -f "$PROMPT_PATH" ] || [ ! -r "$PROMPT_PATH" ]; then
   printf '{}\n'
   exit 0
