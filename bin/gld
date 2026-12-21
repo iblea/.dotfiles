@@ -70,10 +70,8 @@ if [ $# -eq 1 ]; then
         $BIN_PATH ${WORKING_DIR_OPTS[@]} conversations list
         exit 0
     elif [[ "$1" = "-ar" ]]; then
-        # curpath=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
-        # "$curpath/../script/allclaude.sh"
-        echo "AR option is not implemented yet."
-        exit $?
+        OTHER_OPTS+=('agentview')
+		shift
     fi
 fi
 
@@ -90,6 +88,8 @@ for (( i=1; i<=$#; i++ )); do
         echo "agy conversations list"
         $BIN_PATH ${MODEL_OPTS[@]} conversations list
         OTHER_OPTS+=('-r')
+    elif [[ "$opt" = "-ar" ]]; then
+        OTHER_OPTS+=('agentview')
     elif [[ "${opt}" = "--cd" ]] || [[ "${opt}" = "-cd" ]] || [[ "${opt}" = "cd" ]]; then
         ((i++))
         if [ $i -gt $# ]; then
