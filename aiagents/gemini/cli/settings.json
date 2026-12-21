@@ -2,6 +2,7 @@
   "model": "Gemini 4 Neon (XHigh)",
   "runningLightSpeed": "fast",
   "verbosity": "high",
+  "agentMode": "auto",
   "statusLine": {
     "type": "command",
     "command": "~/.dotfiles/aiagents/gemini/statusline-command.sh"

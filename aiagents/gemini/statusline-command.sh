@@ -5,10 +5,11 @@ input=$(cat)
 # printf '%s\n' "$input" > /tmp/agy_statusline_debug.json
 
 # ── Extract information from stdin JSON ──
-IFS=$'\t' read -r model effort cwd transcript_path ctx_used ctx_remaining ctx_size plan_tier < <(
+IFS=$'\t' read -r model effort cycle_mode cwd transcript_path ctx_used ctx_remaining ctx_size plan_tier < <(
     printf '%s' "$input" | jq -r '[
         "_" + (.model.display_name // ""),
         "_" + (.model.effort // .effort.level // ""),
+        "_" + (.cycle_mode // ""),
         "_" + (.workspace.current_dir // .cwd // ""),
         "_" + (.transcript_path // ""),
         "_" + ((.context_window.used_percentage // "") | tostring),
@@ -19,6 +20,7 @@ IFS=$'\t' read -r model effort cwd transcript_path ctx_used ctx_remaining ctx_si
 )
 model="${model#_}"
 effort="${effort#_}"
+cycle_mode="${cycle_mode#_}"
 cwd="${cwd#_}"
 transcript_path="${transcript_path#_}"
 ctx_used="${ctx_used#_}"
@@ -27,6 +29,9 @@ ctx_size="${ctx_size#_}"
 plan_tier="${plan_tier#_}"
 
 [ -z "$model" ] && model="Antigravity"
+if [ -z "$cycle_mode" ] || [ "$cycle_mode" = "null" ]; then
+    cycle_mode="default"
+fi
 [ -z "$cwd" ] && cwd="$PWD"
 
 # display_name 끝에 붙은 "(XHigh)" 등이 effort 와 일치하면 중복 제거
@@ -338,6 +343,16 @@ get_effort_color() {
     esac
 }
 
+# ── Helper: 실행 모드 색상 (default=회색, accept-edits=하늘, auto=초록, plan=마젠타) ──
+get_mode_color() {
+    case "$1" in
+        auto)            echo "$C_GREEN" ;;
+        accept-edits)    echo "$C_SKY" ;;
+        plan)            echo "$C_MAGENTA" ;;
+        *)               echo "$C_GRAY" ;;
+    esac
+}
+
 # ════════════════════════════════════════════
 # Collect data
 # ════════════════════════════════════════════
@@ -388,7 +403,7 @@ seven_reset_display=$(format_reset_display "$seven_reset_sec" "$seven_reset_ts")
 session_dur=$(get_session_duration)
 
 # ════════════════════════════════════════════
-# LINE 1: 🧠 Model | 💪 Effort | Git | Path | RAM (PID)
+# LINE 1: 🧠 Model | 💪 Effort | Mode | Git | Path | RAM (PID)
 # ════════════════════════════════════════════
 line1="🧠 ${C_CYAN}${model}${C_RESET}"
 
@@ -396,6 +411,9 @@ if [ -n "$effort" ] && [ "$effort" != "null" ]; then
     effort_color=$(get_effort_color "$effort")
     line1+=" | ${effort_color}💪 ${effort}${C_RESET}"
 fi
+
+mode_color=$(get_mode_color "$cycle_mode")
+line1+=" | ${mode_color}${cycle_mode}${C_RESET}"
 
 if [ -n "$SSH_TTY" ] && [ -n "$SSH_CONNECTION" ]; then
     line1+=" | ${C_ORANGE}SSH${C_RESET}"
