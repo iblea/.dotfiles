@@ -461,3 +461,11 @@ zshaddhistory() {
 }
 
 
+
+autoload -Uz add-zsh-hook
+_reset_mouse_mode() {
+  [[ -t 1 && $TERM != dumb ]] || return   # 터미널 아니거나 dumb 터미널이면 스킵
+  printf '\e[?1000l\e[?1002l\e[?1003l\e[?1006l'
+}
+add-zsh-hook precmd _reset_mouse_mode
+
