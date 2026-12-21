@@ -25,6 +25,7 @@ fi
 ln -s "$HOME/.dotfiles/aiagents/gemini/config/hooks.json" "$curpath/config/hooks.json"
 # ln -s "$HOME/.dotfiles/aiagents/gemini/config/mcp_config.json" "$curpath/config/mcp_config.json"
 ln -s "$HOME/.dotfiles/aiagents/gemini/cli/keybindings.json" "$curpath/cli/keybindings.json"
+ln -s "$HOME/.dotfiles/aiagents/gemini/cli/themes" "$curpath/cli/themes"
 # ln -s "$HOME/.dotfiles/aiagents/gemini/statusline-command.sh"
 
 ln -s "$HOME/.dotfiles/prompt/agents"

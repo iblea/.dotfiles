@@ -1,5 +1,6 @@
 {
-  "model": "Gemini 4 Neon (XHigh)",
+  "colorScheme": "Claude Dark",
+  "model": "Gemini Neon (XHigh)",
   "runningLightSpeed": "fast",
   "verbosity": "high",
   "agentMode": "auto",
