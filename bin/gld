@@ -183,7 +183,7 @@ if [ ${#MODEL_OPTS[@]} -le 0 ]; then
     MODEL_OPTS+=("--model" "pro")
 fi
 
-echo "${OTHER_OPTS[@]}"
+# echo "${OTHER_OPTS[@]}"
 
 # 고유한 세션 이름 생성 (타임스탬프 + 프로세스 ID)
 SESSION_NAME="gemini_$(date +%s)_$$"
