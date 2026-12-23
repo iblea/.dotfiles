@@ -171,13 +171,15 @@ if [ -f ~/.aliases ]; then
     . ~/.aliases
 fi
 
-if [ -f "$HOME/.dotfiles/script/iterm/iterm2_shell_integration.bash" ]; then
-    source "$HOME/.dotfiles/script/iterm/iterm2_shell_integration.bash"
+# tmux 안(TERM=tmux-256color)에서도 셸 통합 표식 출력
+export ENABLE_SHELL_INTEGRATION_WITH_TMUX=Yes
+if [ -f "$HOME/.dotfiles/script/shell_integration.bash" ]; then
+    source "$HOME/.dotfiles/script/shell_integration.bash"
 else
-    if [ -f "$HOME/.dotfiles/script/iterm/install_shell_integrated.sh" ]; then
-        $HOME/.dotfiles/script/iterm/install_shell_integrated.sh
-        if [ -f "$HOME/.dotfiles/script/iterm/iterm2_shell_integration.bash" ]; then
-            source "$HOME/.dotfiles/script/iterm/iterm2_shell_integration.bash"
+    if [ -f "$HOME/.dotfiles/script/install_shell_integrated.sh" ]; then
+        $HOME/.dotfiles/script/install_shell_integrated.sh
+        if [ -f "$HOME/.dotfiles/script/shell_integration.bash" ]; then
+            source "$HOME/.dotfiles/script/shell_integration.bash"
         fi
     fi
 fi

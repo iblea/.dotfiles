@@ -385,13 +385,20 @@ if [ -n "$(command -v nvim)" ]; then
   fi
 fi
 
-if [ -f "$HOME/.dotfiles/script/iterm/iterm2_shell_integration.zsh" ]; then
-  source "$HOME/.dotfiles/script/iterm/iterm2_shell_integration.zsh"
+# tmux 안(TERM=tmux-256color)에서도 셸 통합 표식 출력
+export ENABLE_SHELL_INTEGRATION_WITH_TMUX=Yes
+if [ -f "$HOME/.dotfiles/script/shell_integration.zsh" ]; then
+  source "$HOME/.dotfiles/script/shell_integration.zsh"
 else
-  $HOME/.dotfiles/script/iterm/install_shell_integrated.sh
-  if [ -f "$HOME/.dotfiles/script/iterm/iterm2_shell_integration.zsh" ]; then
-    source "$HOME/.dotfiles/script/iterm/iterm2_shell_integration.zsh"
+  $HOME/.dotfiles/script/install_shell_integrated.sh
+  if [ -f "$HOME/.dotfiles/script/shell_integration.zsh" ]; then
+    source "$HOME/.dotfiles/script/shell_integration.zsh"
   fi
+fi
+# p10k가 C/D 표식을 직접 출력하는 경우 중복 출력 방지
+if (( $+functions[p10k] )) && [[ "$POWERLEVEL9K_TERM_SHELL_INTEGRATION" == "true" ]]; then
+  shell_integration_before_cmd_executes() { : }
+  shell_integration_after_cmd_executes() { shell_integration_print_state_data }
 fi
 
 
