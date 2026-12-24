@@ -533,6 +533,7 @@ class TmuxCli(unittest.TestCase):
         p = self.prompt(log)
         self.assertEqual(p[1:3], ["-t", "/dev/ttys001"])
         self.assertIn("--retry", p[-1])
+        self.assertNotIn("-1", p)  # pane 번호는 두 자리일 수 있음
         self.assertEqual(p[-1].count("%%%"), 1)
         self.assertIsNone(re.search(r"(?<!%)%[1-9]", p[-1]))
         self.assertFalse([c for c in log if c[:3] == ["set-option", "-g", "@open_path_pending"]])
@@ -573,6 +574,7 @@ class TmuxCli(unittest.TestCase):
         sets = [c for c in log if c[:3] == ["set-option", "-g", "@open_path_confirm"]]
         self.assertEqual(len(sets), 1)
         self.assertIn("--confirm", self.prompt(log)[-1])
+        self.assertIn("-1", self.prompt(log))  # 글자 하나로 즉시 처리
         return json.loads(sets[0][3])
 
     def test_retry_not_found_in_pane_cwd_asks_to_open_anyway(self):
@@ -663,7 +665,7 @@ class TmuxCli(unittest.TestCase):
         return self.run_cli("--confirm")
 
     def test_confirm_yes_asks_place(self):
-        for answer in ("y", "Y", "ㅛ"):
+        for answer in ("", "y", "Y", "ㅛ"):  # Enter는 빈 값
             with self.subTest(answer=answer):
                 log = self.confirm(answer)
                 self.assertEqual(self.pending(log), {"pane": "%5", "client": "/dev/ttys001", "cwd": self.t.root,
@@ -671,7 +673,7 @@ class TmuxCli(unittest.TestCase):
                 self.assertIn("--place", self.prompt(log)[-1])
 
     def test_confirm_other_answers_open_nothing(self):
-        for answer in ("", "n", "x"):
+        for answer in ("n", "ㅜ", "x", " ", "\x03", "\x1b", "\x1c"):  # Ctrl+C, Esc, Ctrl+\ 포함
             for ssh_slot in (None, "3"):
                 with self.subTest(answer=answer, ssh_slot=ssh_slot):
                     log = self.confirm(answer, ssh_slot=ssh_slot)

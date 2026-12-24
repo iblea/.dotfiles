@@ -4,8 +4,8 @@
 #   open_path.py --pick <index> <pane_id> [client]   : 메뉴에서 고른 후보로 입력창
 #   open_path.py --place                             : 입력창 응답대로 열기
 #   open_path.py --retry                             : 못 찾은 경로를 입력받은 pane 번호의 작업 디렉터리 기준으로 재시도
-#   open_path.py --confirm                           : 그래도 못 찾은 경로를 열지 묻는 응답 처리 (y = 열기)
-#     ssh pane은 로컬에서 파일을 확인할 수 없으므로 바로 묻고, y면 그 pane의 원격 셸에 명령 입력
+#   open_path.py --confirm                           : 그래도 못 찾은 경로를 열지 묻는 응답 처리 (Enter/y = 열기)
+#     ssh pane은 로컬에서 파일을 확인할 수 없으므로 바로 묻고, 열기면 그 pane의 원격 셸에 명령 입력
 #   open_path.py --selected <pane_id> [client]       : copy-mode 선택 영역(stdin)을 그대로 경로로 사용
 #     번호 = 같은 window의 해당 고정 번호(@pane_slot) pane, 셸이 대기 중일 때만
 #     j = 아래 분할, k = 오른쪽 분할, w = 현재 window 바로 다음 번호에 새 window, 빈 값 = j
@@ -627,15 +627,16 @@ def show_menu(pane, client, targets):
     tmux(*args)
 
 
-def ask(client, prompt, step):
+def ask(client, prompt, step, single=False):
     # 입력창 응답을 @open_path_answer에 넣고 이 스크립트의 step 단계 실행
+    # single: 글자 하나를 누르면 즉시 응답 (Enter, Ctrl+C, Esc도 취소가 아니라 글자로 전달)
     # 입력창 명령은 %1~%9를 응답으로 치환하므로 pane id(%5 등)는 넣지 않고 전역 옵션으로 전달
     run = self_command(step)
     if "%" in run:
         raise ValueError("스크립트 경로에 %가 있어 입력창 명령을 만들 수 없어")
     template = f'set-option -g @open_path_answer "%%%" ; run-shell -b \'{run}\''
     # -p는 쉼표로 여러 입력창을 나누므로 쉼표 제거
-    tmux("command-prompt", *(["-t", client] if client else []), "-p", fmt_escape(prompt.replace(",", " ")), template)
+    tmux("command-prompt", *(["-1"] if single else []), *(["-t", client] if client else []), "-p", fmt_escape(prompt.replace(",", " ")), template)
 
 
 def ask_place(pane, client, cwd, t):
@@ -657,7 +658,7 @@ def ask_anyway(pane, client, cwd, t, ssh_slot):
          json.dumps({"pane": pane, "client": client, "cwd": cwd, "path": t.path, "line": t.line,
                      "ssh_slot": ssh_slot}))
     reason = f"{ssh_slot}번 pane은 ssh라 파일 확인 불가: " if ssh_slot else "파일을 못 찾았어: "
-    ask(client, reason + label(t) + "  그래도 열까? [y/N]: ", "--confirm")
+    ask(client, reason + label(t) + "  그래도 열까? [Y/n]: ", "--confirm", single=True)
 
 
 def nvim_command(t):
@@ -800,9 +801,10 @@ def retry():
 
 
 def confirm():
-    # 그래도 열지 응답: y면 ssh pane에 바로 입력하거나 열 위치 입력창으로 진행, 그 외에는 종료 (ㅛ = 한글 입력 상태의 y)
+    # 그래도 열지 응답: Enter나 y면 ssh pane에 바로 입력하거나 열 위치 입력창으로 진행, 그 외에는 종료
+    # 줄바꿈만 제거하고 비교 (strip이면 스페이스와 Ctrl+\도 Enter로 오인), ㅛ = 한글 입력 상태의 y
     c = json.loads(tmux("show-options", "-g", "-v", "@open_path_confirm"))
-    if tmux("show-options", "-g", "-v", "@open_path_answer").strip() not in ("y", "Y", "ㅛ"):
+    if tmux("show-options", "-g", "-v", "@open_path_answer").rstrip("\n") not in ("", "y", "Y", "ㅛ"):
         return
     t = Target(c["path"], c["line"])
     if c["ssh_slot"]:
