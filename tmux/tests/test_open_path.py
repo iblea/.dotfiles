@@ -204,6 +204,124 @@ class RelativeAndHome(unittest.TestCase):
         self.assertEqual((d.action, d.targets), ("open", [T(c, 12)]))
 
 
+class GluedText(unittest.TestCase):
+    # 경로에 다른 글자가 공백 없이 붙은 경우: 붙은 글자를 잘라 실제 파일만 채택
+    def setUp(self):
+        self.t = Tree(self)
+
+    def open_at(self, row, part):
+        d = resolve([row], 0, text_width_of(row, part), self.t.root)
+        return d.action, d.targets
+
+    def test_text_glued_after_path(self):
+        a = self.t.file("src/a.md")
+        for tail in ("가 입력되고", "(주석만)이고,", "を開く", "文件，", "\u0645\u0644\u0641", "файл", "✅", "::test_x", ",b.md"):
+            with self.subTest(tail=tail):
+                self.assertEqual(self.open_at("x src/a.md" + tail, "src"), ("open", [T(a)]))
+
+    def test_text_glued_before_path(self):
+        a = self.t.file("src/a.md")
+        for head in ("파일은", "次の", "请打开", "\u0648", "--config=", "host:"):
+            with self.subTest(head=head):
+                self.assertEqual(self.open_at(head + a + "를", "a.md"), ("open", [T(a)]))
+
+    def test_line_number_before_glued_text(self):
+        a = self.t.file("a.py")
+        self.assertEqual(self.open_at("a.py:376에서 막혀", "a.py"), ("open", [T(a, 376)]))
+
+    def test_non_latin_file_names_stay_whole(self):
+        for name in ("설계서.md", "設計書.md", "회의(최종).md", "menü.md"):
+            with self.subTest(name=name):
+                f = self.t.file(name)
+                self.assertEqual(self.open_at(name + "가", name), ("open", [T(f)]))
+
+    def test_longest_existing_file_wins(self):
+        self.t.file("a.conf")
+        b = self.t.file("a.conf(old).bak")
+        self.assertEqual(self.open_at("a.conf(old).bak를", "a.conf"), ("open", [T(b)]))
+
+    def test_cursor_side_of_comma_list(self):
+        a, b = self.t.file("a.md"), self.t.file("b.md")
+        self.assertEqual(self.open_at("a.md,b.md", "a.md"), ("open", [T(a)]))
+        self.assertEqual(self.open_at("a.md,b.md", "b.md"), ("open", [T(b)]))
+
+    def test_glued_english_is_not_cut(self):
+        self.t.file("a.json")
+        self.assertEqual(self.open_at("a.jsonl", "a.json")[0], "missing")
+
+    def test_cursor_on_glued_text_only_finds_nothing(self):
+        self.t.file("a.md")
+        self.assertEqual(self.open_at("a.md(주석만)이고", "주석만")[0], "missing")
+
+    def test_wrapped_path_with_text_glued_on_both_ends(self):
+        f = self.t.file("docs/server-design.md")
+        rows = ["다음은" + self.t.root + "/docs/server-", "design.md가 입력되고"]
+        for row, part in ((0, "docs"), (1, "design")):
+            with self.subTest(row=row):
+                d = resolve(rows, row, text_width_of(rows[row], part), self.t.root)
+                self.assertEqual((d.action, d.targets), ("open", [T(f)]))
+
+
+class GuessPath(unittest.TestCase):
+    # 파일을 확인할 수 없을 때(ssh) 붙은 글자를 제외한 경로 추정
+    def test_table(self):
+        cases = [  # (단어, 커서가 놓인 부분, 추정 경로)
+            ("/home/user/path/to/server-design.md가", "design", "/home/user/path/to/server-design.md"),
+            ("/opt/app/a.conf(주석만)이고,", "a.conf", "/opt/app/a.conf"),
+            ("/srv/x.py:376에서", "x.py", "/srv/x.py:376"),
+            ("次の/srv/a.mdを開く", "a.md", "/srv/a.md"),
+            ("请打开/home/user/设计.md文件，", "home", "/home/user/设计.md"),
+            ("--config=/etc/a.conf", "a.conf", "/etc/a.conf"),
+            ("파일은~/docs/a.md야", "docs", "~/docs/a.md"),
+            ("a.md,b.md", "a.md", "a.md"),
+            ("a.md,b.md", "b.md", "b.md"),
+            ("/srv/a.py::test_x", "a.py", "/srv/a.py"),
+            ("/srv/Makefile을", "Makefile", "/srv/Makefile"),
+            # 이름의 일부라서 자르면 안 되는 경우
+            ("/srv/설계서.md", "설계서", "/srv/설계서.md"),
+            ("/srv/README한글.md", "README", "/srv/README한글.md"),
+            ("/srv/v1.2버전.md가", "v1", "/srv/v1.2버전.md"),
+            ("/srv/foo-1.2-beta.md가", "foo", "/srv/foo-1.2-beta.md"),
+            ("/srv/a.tar.gz를", "a.tar", "/srv/a.tar.gz"),
+            ("/srv/menü", "men", "/srv/menü"),
+            ("/srv/회의(최종).md를", "최종", "/srv/회의(최종).md"),
+            ("文書/a.md", "a.md", "文書/a.md"),
+            ("/srv/文書/home/a.md", "a.md", "/srv/文書/home/a.md"),
+            ("/srv/a,b.md", "b.md", "/srv/a,b.md"),
+            ("/srv/x.py:3,9", "x.py", "/srv/x.py:3,9"),
+            ("/srv/x.py:46-75를", "x.py", "/srv/x.py:46-75"),
+        ]
+        for token, part, want in cases:
+            with self.subTest(token=token, part=part):
+                self.assertEqual(op.guess_path(token, token.index(part)), want)
+
+
+class ResolveSelection(unittest.TestCase):
+    # copy-mode에서 선택한 글자 그대로 경로로 사용
+    def setUp(self):
+        self.t = Tree(self)
+
+    def check(self, text, want):
+        d = op.resolve_selection(text, self.t.root)
+        self.assertEqual((d.action, d.targets), ("open", [want]))
+
+    def test_exact_text_with_line_number(self):
+        self.check("src/a.py:7", T(self.t.file("src/a.py"), 7))
+
+    def test_brackets_at_the_edge_are_kept(self):
+        self.check("회의(최종)", T(self.t.file("회의(최종)")))
+
+    def test_newline_and_indent_are_joined(self):
+        self.check("src/very-\n   long.py\n", T(self.t.file("src/very-long.py")))
+
+    def test_newline_at_a_space_in_the_name(self):
+        self.check("my\n  notes.md", T(self.t.file("my notes.md")))
+
+    def test_blank_or_missing(self):
+        self.assertEqual(op.resolve_selection(" \n ", self.t.root).action, "none")
+        self.assertEqual(op.resolve_selection("nope.md", self.t.root).action, "missing")
+
+
 class Hyperlink(unittest.TestCase):
     def setUp(self):
         self.t = Tree(self)
@@ -272,7 +390,8 @@ def out(name):
     if os.path.exists(p):
         sys.stdout.write(open(p).read())
 if args[0] == "display-message" and "-p" in args:
-    out({"#{pane_current_path}": "cwd", "#{window_id}": "window_id"}.get(args[-1], "display"))
+    out({"#{pane_current_path}": "cwd", "#{window_id}": "window_id",
+         "#{alternate_on}": "alternate_on", "#{selection_present}": "selection"}.get(args[-1], "display"))
 elif args[0] == "capture-pane":
     out("capture_J" if "-J" in args else "capture")
 elif args[0] == "show-options":
@@ -302,14 +421,14 @@ class TmuxCli(unittest.TestCase):
         with open(os.path.join(self.fake, name), "w") as f:
             f.write(text)
 
-    def run_cli(self, *argv):
+    def run_cli(self, *argv, stdin=""):
         import json
         import subprocess
         log = os.path.join(self.fake, "log")
         if os.path.exists(log):
             os.remove(log)
         env = dict(os.environ, PATH=self.fake + os.pathsep + os.environ["PATH"], FAKE_TMUX_DIR=self.fake)
-        subprocess.run([sys.executable, SCRIPT, *argv], env=env, check=True, timeout=10)
+        subprocess.run([sys.executable, SCRIPT, *argv], env=env, input=stdin.encode(), check=True, timeout=10)
         if not os.path.exists(log):
             return []
         with open(log) as f:
@@ -410,7 +529,7 @@ class TmuxCli(unittest.TestCase):
         log = self.run_cli("%5", "/dev/ttys001")
         sets = [c for c in log if c[:3] == ["set-option", "-g", "@open_path_retry"]]
         self.assertEqual(len(sets), 1)
-        self.assertEqual(json.loads(sets[0][3]), {"pane": "%5", "client": "/dev/ttys001"})
+        self.assertEqual(json.loads(sets[0][3]), {"pane": "%5", "client": "/dev/ttys001", "selected": None})
         p = self.prompt(log)
         self.assertEqual(p[1:3], ["-t", "/dev/ttys001"])
         self.assertIn("--retry", p[-1])
@@ -428,17 +547,18 @@ class TmuxCli(unittest.TestCase):
 
     # ---------- 기준 pane 번호 응답 처리 (--retry) ----------
 
-    def retry(self, answer, base_has_file=True):
+    def retry(self, answer, base_has_file=True, command="zsh", text="see src/B.java:7", selected=None):
         import json
         base = self.t.mkdir("other")
         if base_has_file:
             self.b = self.t.file("other/src/B.java")
         rows = [""] * 48
-        rows[17] = "see src/B.java:7"
+        rows[17] = text
         self.screen(rows, cy=7, cx=5)
-        self.put("opt@open_path_retry", json.dumps({"pane": "%5", "client": "/dev/ttys001"}) + "\n")
+        self.put("opt@open_path_retry", json.dumps({"pane": "%5", "client": "/dev/ttys001",
+                                                    "selected": selected}) + "\n")
         self.put("opt@open_path_answer", answer + "\n")
-        self.put("panes", f"%5\t1\tclaude\t1\t{self.t.root}\n%9\t3\tzsh\t0\t{base}\n")
+        self.put("panes", f"%5\t1\tclaude\t1\t{self.t.root}\n%9\t3\t{command}\t0\t{base}\n")
         self.put("window_id", "@3\n")
         return base, self.run_cli("--retry")
 
@@ -448,10 +568,29 @@ class TmuxCli(unittest.TestCase):
                                              "path": self.b, "line": 7})
         self.assertIn("--place", self.prompt(log)[-1])
 
-    def test_retry_not_found_in_pane_cwd_ends(self):
+    def confirm_state(self, log):
+        import json
+        sets = [c for c in log if c[:3] == ["set-option", "-g", "@open_path_confirm"]]
+        self.assertEqual(len(sets), 1)
+        self.assertIn("--confirm", self.prompt(log)[-1])
+        return json.loads(sets[0][3])
+
+    def test_retry_not_found_in_pane_cwd_asks_to_open_anyway(self):
         base, log = self.retry("3", base_has_file=False)
-        self.assertFalse([c for c in log if c[0] == "command-prompt"])
-        self.assertTrue(self.messages(log))
+        self.assertEqual(self.confirm_state(log), {"pane": "%5", "client": "/dev/ttys001", "cwd": base,
+                                                   "path": os.path.join(base, "src/B.java"), "line": 7,
+                                                   "ssh_slot": None})
+
+    def test_retry_ssh_pane_keeps_path_as_written(self):
+        # 로컬에 같은 상대 경로 파일이 있어도 원격 셸 기준 경로 그대로 사용
+        base, log = self.retry("3", command="ssh")
+        state = self.confirm_state(log)
+        self.assertEqual((state["path"], state["line"], state["ssh_slot"]), ("src/B.java", 7, "3"))
+
+    def test_retry_ssh_pane_keeps_remote_home(self):
+        base, log = self.retry("3", command="ssh", text="see ~/docs/a.md:3")
+        state = self.confirm_state(log)
+        self.assertEqual((state["path"], state["line"]), ("~/docs/a.md", 3))
 
     def test_retry_empty_or_invalid_or_unknown_number_ends(self):
         for answer in ("", "x", "7"):
@@ -459,6 +598,106 @@ class TmuxCli(unittest.TestCase):
                 base, log = self.retry(answer)
                 self.assertFalse([c for c in log if c[0] in ("command-prompt", "capture-pane")])
                 self.assertTrue(self.messages(log))
+
+    def test_retry_ssh_pane_drops_glued_text(self):
+        base, log = self.retry("3", command="ssh", text="see /srv/a.md가")
+        self.assertEqual(self.confirm_state(log)["path"], "/srv/a.md")
+
+    def test_retry_missing_file_drops_glued_text(self):
+        base, log = self.retry("3", base_has_file=False, text="see src/B.java가")
+        self.assertEqual(self.confirm_state(log)["path"], os.path.join(base, "src/B.java"))
+
+    def test_retry_uses_selected_text(self):
+        base, log = self.retry("3", selected="src/B.java:9")
+        self.assertEqual((self.pending(log)["path"], self.pending(log)["line"]), (self.b, 9))
+
+    def test_retry_ssh_pane_uses_selected_text_as_is(self):
+        base, log = self.retry("3", command="ssh", selected="~/설계서(최종)\n  가:3")
+        state = self.confirm_state(log)
+        self.assertEqual((state["path"], state["line"]), ("~/설계서(최종)가", 3))
+
+    # ---------- 선택 영역이 있을 때 (--selected) ----------
+
+    def test_selection_is_piped_without_copying(self):
+        rows = [""] * 48
+        rows[17] = "see src/A.java"
+        self.screen(rows, cy=7, cx=5)
+        self.put("selection", "1\n")
+        log = self.run_cli("%5", "/dev/ttys001")
+        sent = [c for c in log if c[0] == "send-keys"]
+        self.assertEqual([c[:5] for c in sent], [["send-keys", "-t", "%5", "-X", "pipe-no-clear"]])
+        self.assertTrue(sent[0][5].endswith("--selected %5 /dev/ttys001"))
+        self.assertFalse([c for c in log if c[0] == "command-prompt"])
+
+    def test_selected_existing_file_asks_place(self):
+        self.put("cwd", self.t.root + "\n")
+        log = self.run_cli("--selected", "%5", "/dev/ttys001", stdin="src/A.java:46")
+        self.assertEqual(self.pending(log), {"pane": "%5", "client": "/dev/ttys001", "cwd": self.t.root,
+                                             "path": self.a, "line": 46})
+        self.assertIn("--place", self.prompt(log)[-1])
+
+    def test_selected_missing_file_asks_base_pane_number(self):
+        import json
+        self.put("cwd", self.t.root + "\n")
+        log = self.run_cli("--selected", "%5", "/dev/ttys001", stdin="/srv/설계서")
+        sets = [c for c in log if c[:3] == ["set-option", "-g", "@open_path_retry"]]
+        self.assertEqual(json.loads(sets[0][3]), {"pane": "%5", "client": "/dev/ttys001", "selected": "/srv/설계서"})
+        self.assertIn("--retry", self.prompt(log)[-1])
+
+    def test_selected_blank_only_shows_message(self):
+        self.put("cwd", self.t.root + "\n")
+        log = self.run_cli("--selected", "%5", stdin="  \n")
+        self.assertFalse([c for c in log if c[0] == "command-prompt"])
+        self.assertTrue(self.messages(log))
+
+    # ---------- 없는 파일도 열지 응답 처리 (--confirm) ----------
+
+    def confirm(self, answer, path="/srv/x.md", ssh_slot=None, command="ssh", alternate="0"):
+        import json
+        self.put("opt@open_path_confirm", json.dumps({"pane": "%5", "client": "/dev/ttys001", "cwd": self.t.root,
+                                                      "path": path, "line": 3, "ssh_slot": ssh_slot}) + "\n")
+        self.put("opt@open_path_answer", answer + "\n")
+        self.put("panes", f"%9\t3\t{command}\t0\t/w\n")
+        self.put("window_id", "@3\n")
+        self.put("alternate_on", alternate + "\n")
+        return self.run_cli("--confirm")
+
+    def test_confirm_yes_asks_place(self):
+        for answer in ("y", "Y", "ㅛ"):
+            with self.subTest(answer=answer):
+                log = self.confirm(answer)
+                self.assertEqual(self.pending(log), {"pane": "%5", "client": "/dev/ttys001", "cwd": self.t.root,
+                                                     "path": "/srv/x.md", "line": 3})
+                self.assertIn("--place", self.prompt(log)[-1])
+
+    def test_confirm_other_answers_open_nothing(self):
+        for answer in ("", "n", "x"):
+            for ssh_slot in (None, "3"):
+                with self.subTest(answer=answer, ssh_slot=ssh_slot):
+                    log = self.confirm(answer, ssh_slot=ssh_slot)
+                    self.assertEqual(self.opened(log), [])
+                    self.assertFalse([c for c in log if c[0] == "command-prompt"])
+
+    def test_confirm_yes_types_command_in_ssh_pane(self):
+        log = self.confirm("y", ssh_slot="3")
+        self.assertEqual(self.opened(log), [["send-keys", "-t", "%9", "-l", "nvim +3 -- /srv/x.md"],
+                                            ["send-keys", "-t", "%9", "Enter"],
+                                            ["select-pane", "-t", "%9"]])
+
+    def test_confirm_ssh_home_is_left_for_remote_shell_to_expand(self):
+        log = self.confirm("y", path="~/a b;c.md", ssh_slot="3")
+        self.assertEqual(self.opened(log)[0], ["send-keys", "-t", "%9", "-l", "nvim +3 -- ~/'a b;c.md'"])
+
+    def test_confirm_ssh_pane_with_fullscreen_app_is_refused(self):
+        log = self.confirm("y", ssh_slot="3", alternate="1")
+        self.assertEqual(self.opened(log), [])
+        self.assertTrue(self.messages(log))
+
+    def test_confirm_ssh_pane_that_disconnected_is_refused(self):
+        # 응답 사이에 ssh가 끝났으면 로컬 셸에 원격 경로를 입력하지 않음
+        log = self.confirm("y", ssh_slot="3", command="zsh")
+        self.assertEqual(self.opened(log), [])
+        self.assertTrue(self.messages(log))
 
     # ---------- 입력창 응답 처리 (--place) ----------
 

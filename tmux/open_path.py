@@ -4,6 +4,9 @@
 #   open_path.py --pick <index> <pane_id> [client]   : 메뉴에서 고른 후보로 입력창
 #   open_path.py --place                             : 입력창 응답대로 열기
 #   open_path.py --retry                             : 못 찾은 경로를 입력받은 pane 번호의 작업 디렉터리 기준으로 재시도
+#   open_path.py --confirm                           : 그래도 못 찾은 경로를 열지 묻는 응답 처리 (y = 열기)
+#     ssh pane은 로컬에서 파일을 확인할 수 없으므로 바로 묻고, y면 그 pane의 원격 셸에 명령 입력
+#   open_path.py --selected <pane_id> [client]       : copy-mode 선택 영역(stdin)을 그대로 경로로 사용
 #     번호 = 같은 window의 해당 고정 번호(@pane_slot) pane, 셸이 대기 중일 때만
 #     j = 아래 분할, k = 오른쪽 분할, w = 현재 window 바로 다음 번호에 새 window, 빈 값 = j
 #
@@ -13,6 +16,11 @@
 #   3. 프로그램이 직접 개행한 줄: 앞뒤 줄 조각을 이어 붙인 후보 중 실제 파일만 채택,
 #      여러 개면 "줄이 출력 폭 끝까지 찼는지"로 판정
 #   4. 그래도 못 가리면 메뉴
+#
+# 경로에 다른 글자가 공백 없이 붙은 경우 (a.md가, a.conf(주석만), 次の/srv/a.mdを)
+#   - 단어 그대로 못 찾았을 때만 문자 종류가 바뀌는 곳과 기호에서 앞뒤를 잘라 실제 파일만 채택 (긴 것부터)
+#   - ssh처럼 파일을 확인할 수 없으면 확장자 위치 등으로 추정 (guess_path)
+#   - copy-mode에서 선택한 영역이 있으면 자르지 않고 선택한 글자 그대로 사용
 
 import json
 import os
@@ -39,6 +47,12 @@ SEPARATORS = frozenset(" \t`\"'<>|│┃║")
 LEAD_STRIP = "([{<"
 TRAIL_STRIP = ")]}>,;.!?:"
 LINE_SUFFIX = re.compile(r":(\d+)(?:[-:,]\d+)?$")
+
+GLUE = "([{,;:="     # 경로 앞뒤에 공백 없이 붙는 기호
+EXT = r"\.(?=\d*[A-Za-z])[A-Za-z0-9_]+(?::\d+(?:[-:,]\d+)?)?"   # 확장자(숫자만은 제외)와 줄 번호
+NAME_WITH_EXT = re.compile(".*?" + EXT + r"(?=$|[^\x00-\x7f]|[(\[{,;:=])")
+LIST_COMMA = re.compile(EXT + r"[,;](?!\d)")
+ROOT_DIR = re.compile(r"(?:~|/(?:home|root|Users|etc|var|usr|opt|srv|tmp|mnt|media|data|app|run|proc|dev|lib|bin|sbin|boot))(?=/)")
 
 FULL, NOT_FULL, UNKNOWN = "full", "not_full", "unknown"
 
@@ -76,7 +90,10 @@ def blank(s):
 
 
 def parse_target(token, cwd, home):
-    s = token.lstrip(LEAD_STRIP).rstrip(TRAIL_STRIP)
+    return path_target(token.lstrip(LEAD_STRIP).rstrip(TRAIL_STRIP), cwd, home)
+
+
+def path_target(s, cwd, home):
     line = None
     m = LINE_SUFFIX.search(s)
     if m:
@@ -94,6 +111,47 @@ def hyperlink_path(uri):
         return None
     u = urlparse(uri)
     return unquote(u.path) if u.scheme == "file" else None
+
+
+# ---------- 경로에 붙은 글자 ----------
+
+def is_latin(ch):
+    # ASCII와 악센트 붙은 라틴 문자, 결합 문자는 앞 글자의 일부로 취급
+    return ord(ch) < 128 or bool(unicodedata.combining(ch)) or unicodedata.name(ch, "").startswith("LATIN")
+
+
+def cut_starts(text, s, e):
+    # text[s:e] 앞에 붙은 글자를 잘라낼 수 있는 시작 위치들
+    return [i for i in range(s + 1, e)
+            if text[i - 1] in GLUE or (is_latin(text[i]) and not is_latin(text[i - 1]))]
+
+
+def cut_ends(text, s, e):
+    # text[s:e] 뒤에 붙은 글자를 잘라낼 수 있는 끝 위치들
+    return [i for i in range(s + 1, e)
+            if text[i] in GLUE or (not is_latin(text[i]) and is_latin(text[i - 1]))]
+
+
+def guess_path(token, cur):
+    # 파일을 확인할 수 없을 때 붙은 글자를 제외한 경로 추정, cur = token 안의 커서 위치
+    cuts = [0] + [m.end() for m in LIST_COMMA.finditer(token)] + [len(token)]
+    b = max(c for c in cuts if c <= cur)
+    s = token[b:min(c for c in cuts if c > cur)]
+    if not s.startswith(("/", "~/")):
+        for m in ROOT_DIR.finditer(s, 1):
+            if m.start() <= cur - b and (s[m.start() - 1] in GLUE or not is_latin(s[m.start() - 1])):
+                s = s[m.start():]
+                break
+    k = s.rfind("/") + 1
+    name = s[k:]
+    m = NAME_WITH_EXT.match(name)
+    if m:
+        return s[:k] + m.group()
+    if name and is_latin(name[0]):
+        # 확장자 없는 이름: 다른 문자나 괄호가 시작되는 곳까지
+        end = next((i for i in range(1, len(name)) if name[i] in "([{,;" or not is_latin(name[i])), len(name))
+        return s[:k] + name[:end]
+    return s
 
 
 # ---------- 논리 줄 (터미널이 접은 줄 합치기) ----------
@@ -206,7 +264,7 @@ def _cursor_token(logicals, row_pos, rows, cur_row, cur_col):
     if ci is None:
         return None
     b = _token_bounds(logicals[li].text, off + ci)
-    return None if b is None else (li, b[0], b[1])
+    return None if b is None else (li, b[0], b[1], off + ci)
 
 
 def _left_spans(text, start):
@@ -243,8 +301,8 @@ def _right_spans(text, end):
     return res
 
 
-def _tail_options(t):
-    # 위 줄 끝 조각 후보 [(시작 위치, 조각)]: 마지막 단어부터 공백 넘어 확장
+def _tail_options(t, cut):
+    # 위 줄 끝 조각 후보 [(시작 위치, 조각)]: 마지막 단어부터 공백 넘어 확장, cut이면 앞에 붙은 글자를 자른 것도 포함
     e = len(t)
     while e > 0 and is_sep(t[e - 1]):
         e -= 1
@@ -253,11 +311,11 @@ def _tail_options(t):
     s = e
     while s > 0 and not is_sep(t[s - 1]):
         s -= 1
-    return [(st, t[st:e]) for st in [s] + _left_spans(t, s)]
+    return [(st, t[st:e]) for st in [s] + _left_spans(t, s) + (cut_starts(t, s, e) if cut else [])]
 
 
-def _head_options(t):
-    # 아래 줄 첫 조각 후보 [(끝 위치, 조각)]: 첫 단어부터 공백 넘어 확장
+def _head_options(t, cut):
+    # 아래 줄 첫 조각 후보 [(끝 위치, 조각)]: 첫 단어부터 공백 넘어 확장, cut이면 뒤에 붙은 글자를 자른 것도 포함
     s = 0
     while s < len(t) and is_sep(t[s]):
         s += 1
@@ -266,7 +324,7 @@ def _head_options(t):
     e = s
     while e < len(t) and not is_sep(t[e]):
         e += 1
-    return [(en, t[s:en]) for en in [e] + _right_spans(t, e)]
+    return [(en, t[s:en]) for en in [e] + _right_spans(t, e) + (cut_ends(t, s, e) if cut else [])]
 
 
 def _dir_ok(s, cwd, home):
@@ -281,7 +339,7 @@ def _dir_ok(s, cwd, home):
     return os.path.isdir(os.path.join(cwd, d))
 
 
-def _up_chains(logicals, li, start):
+def _up_chains(logicals, li, start, cut):
     # 위 줄로 이어 붙이는 경우들 [(key, 앞에 붙일 문자열)], key = ((줄, 시작, 이음), ...) 가까운 줄부터
     out = [((), "")]
     if not blank(logicals[li].text[:start]):
@@ -291,7 +349,7 @@ def _up_chains(logicals, li, start):
         if j < 0 or len(key) >= MAX_EXTEND:
             return
         t = logicals[j].text
-        for st, piece in _tail_options(t):
+        for st, piece in _tail_options(t, cut):
             for join in JOINS:
                 k, p = key + ((j, st, join),), piece + join + prefix
                 out.append((k, p))
@@ -302,7 +360,7 @@ def _up_chains(logicals, li, start):
     return out
 
 
-def _down_chains(logicals, li, end, base, cwd, home):
+def _down_chains(logicals, li, end, base, cwd, home, cut):
     # 아래 줄로 이어 붙이는 경우들 [(key, 완성 문자열)], 없는 디렉터리로 가는 가지는 버림
     out = [((), base)]
     if not blank(logicals[li].text[end:]):
@@ -312,7 +370,7 @@ def _down_chains(logicals, li, end, base, cwd, home):
         if j >= len(logicals) or len(key) >= MAX_EXTEND:
             return
         t = logicals[j].text
-        for en, piece in _head_options(t):
+        for en, piece in _head_options(t, cut):
             for join in JOINS:
                 s2 = s + join + piece
                 if not _dir_ok(s2, cwd, home):
@@ -358,19 +416,34 @@ def resolve(rows, joined, cur_row, cur_col, cwd, home, hyperlink=""):
 
     if tok is None:
         return Decision("none", [], "커서 아래에 경로가 없어")
-    li, start, end = tok
+    li, start, end, cur = tok
     text = logicals[li].text
-    token = text[start:end]
+    d = _resolve_span(logicals, rows, li, start, end, cwd, home, cut=False)
+    if d:
+        return d
+    # 단어 그대로 없으면 붙은 글자를 앞뒤에서 잘라 커서를 포함하는 긴 것부터 재시도
+    spans = [(b, e) for b in [start] + cut_starts(text, start, end) for e in [end] + cut_ends(text, start, end)
+             if b <= cur < e]
+    for b, e in sorted(spans, key=lambda p: p[0] - p[1]):
+        d = _resolve_span(logicals, rows, li, b, e, cwd, home, cut=True)
+        if d:
+            return d
+    return Decision("missing", [], "파일을 못 찾았어: " + text[start:end])
+
+
+def _resolve_span(logicals, rows, li, start, end, cwd, home, cut):
+    # logicals[li].text[start:end]와 이웃 줄 조각으로 만든 후보 중 실제 파일 판정, 없으면 None
+    text = logicals[li].text
 
     # key = (같은 줄 시작, 같은 줄 끝, 위 줄 이음, 아래 줄 이음)
     files, seen = {}, {}
     for cs in [start] + _left_spans(text, start):
-        for upk, prefix in _up_chains(logicals, li, cs):
+        for upk, prefix in _up_chains(logicals, li, cs, cut):
             for ce in [end] + _right_spans(text, end):
                 base = prefix + text[cs:ce]
                 if not _dir_ok(base, cwd, home):
                     break  # 오른쪽 단어를 더 붙여도 디렉터리 부분은 그대로
-                for dnk, s in _down_chains(logicals, li, ce, base, cwd, home):
+                for dnk, s in _down_chains(logicals, li, ce, base, cwd, home, cut):
                     if s not in seen:
                         t = parse_target(s, cwd, home)
                         seen[s] = t if t and os.path.isfile(t.path) else None
@@ -378,7 +451,7 @@ def resolve(rows, joined, cur_row, cur_col, cwd, home, hyperlink=""):
                         files[(cs, ce, upk, dnk)] = seen[s]
 
     if not files:
-        return Decision("missing", [], "파일을 못 찾았어: " + token)
+        return None
     uniq = []
     for key, t in files.items():
         if not any(_same_file(t.path, files[k].path) for k in uniq):
@@ -420,6 +493,19 @@ def resolve(rows, joined, cur_row, cur_col, cwd, home, hyperlink=""):
     if len(oks) == 1:
         return Decision("open", [files[oks[0]]], "")
     return Decision("menu", [files[k] for k in ranked], "후보가 여러 개야")
+
+
+def resolve_selection(text, cwd):
+    # 선택한 글자 그대로 해석, 줄바꿈과 들여쓰기만 제거 (공백 자리에서 줄바꿈된 이름은 공백으로 이음)
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines:
+        return Decision("none", [], "선택 영역이 비어 있어")
+    for base in (cwd, git_root(cwd)):
+        for join in JOINS:
+            t = path_target(join.join(lines), base, os.path.expanduser("~")) if base else None
+            if t and os.path.isfile(t.path):
+                return Decision("open", [t], "")
+    return Decision("missing", [], "파일을 못 찾았어: " + label(Target("".join(lines), None)))
 
 
 def locate_cursor_row(rows, guess, cursor_line):
@@ -490,6 +576,16 @@ def cursor_context(pane):
     return Context(cwd, rows, joined, cur_row, int(cx), link)
 
 
+def guess_target(ctx, cwd, home):
+    # 커서 아래 단어에서 추정한 경로 (파일 존재 확인 없음), 없으면 None
+    logicals, row_pos = build_logical(ctx.rows, ctx.joined)
+    tok = _cursor_token(logicals, row_pos, ctx.rows, ctx.cur_row, ctx.cur_col)
+    if tok is None:
+        return None
+    li, s, e, cur = tok
+    return parse_target(guess_path(logicals[li].text[s:e], cur - s), cwd, home)
+
+
 def resolve_context(ctx):
     # pane 작업 디렉터리 기준으로 못 찾으면 그 디렉터리의 git 루트 기준으로 재시도
     home = os.path.expanduser("~")
@@ -549,14 +645,25 @@ def ask_place(pane, client, cwd, t):
     ask(client, label(t) + "  열 위치 [번호/j/k/w] (기본 j): ", "--place")
 
 
-def ask_base(pane, client, reason):
-    # 못 찾았을 때: 기준으로 삼을 pane 번호 입력창
-    tmux("set-option", "-g", "@open_path_retry", json.dumps({"pane": pane, "client": client}))
-    ask(client, reason + "  기준 pane 번호: ", "--retry")
+def ask_base(pane, client, reason, selected):
+    # 못 찾았을 때: 기준으로 삼을 pane 번호 입력창, selected = 선택한 글자 (커서로 찾았으면 None)
+    tmux("set-option", "-g", "@open_path_retry", json.dumps({"pane": pane, "client": client, "selected": selected}))
+    ask(client, reason + "  기준 pane 번호 (ssh pane이면 거기서 열기): ", "--retry")
+
+
+def ask_anyway(pane, client, cwd, t, ssh_slot):
+    # 파일을 확인하지 못한 경로를 그래도 열지 묻는 입력창, ssh_slot = 명령을 입력할 ssh pane 번호 (로컬이면 None)
+    tmux("set-option", "-g", "@open_path_confirm",
+         json.dumps({"pane": pane, "client": client, "cwd": cwd, "path": t.path, "line": t.line,
+                     "ssh_slot": ssh_slot}))
+    reason = f"{ssh_slot}번 pane은 ssh라 파일 확인 불가: " if ssh_slot else "파일을 못 찾았어: "
+    ask(client, reason + label(t) + "  그래도 열까? [y/N]: ", "--confirm")
 
 
 def nvim_command(t):
-    return shlex.join(["nvim", *([f"+{t.line}"] if t.line else []), "--", t.path])
+    # 맨 앞 ~/는 원격 셸이 풀도록 따옴표에서 제외 (로컬 경로는 이미 절대 경로)
+    home, rest = ("~/", t.path[2:]) if t.path.startswith("~/") else ("", t.path)
+    return shlex.join(["nvim", *([f"+{t.line}"] if t.line else []), "--"]) + " " + home + shlex.quote(rest)
 
 
 def is_shell(command):
@@ -582,13 +689,21 @@ def find_pane(origin, slot):
     return None
 
 
-def open_in_pane(origin, slot, cmd):
+def open_in_pane(origin, slot, cmd, ssh=False):
     # 해당 번호 pane에서 셸이 대기 중일 때만 명령 입력
+    # ssh=True: 원격 셸에 입력, 원격에서 실행 중인 프로그램은 전체화면 앱만 판별 가능
     p = find_pane(origin, slot)
     if p is None:
         message(origin, f"{slot}번 pane이 없어서 안 열었어")
         return
-    if not is_shell(p.command):
+    if ssh:
+        if p.command != "ssh":
+            message(origin, f"{slot}번 pane의 ssh가 끝나서 안 열었어")
+            return
+        if tmux("display-message", "-p", "-t", p.id, "#{alternate_on}").strip() == "1":
+            message(origin, f"{slot}번 ssh pane에서 전체화면 앱 실행 중이라 안 열었어")
+            return
+    elif not is_shell(p.command):
         message(origin, f"{slot}번 pane에서 {p.command} 실행 중이라 안 열었어")
         return
     if p.in_mode != "0":
@@ -618,23 +733,37 @@ def place():
 
 
 def main(pane, client):
+    if tmux("display-message", "-p", "-t", pane, "#{selection_present}").strip() == "1":
+        # 선택한 글자를 이 스크립트의 stdin으로 전달 (클립보드·버퍼·선택 상태 유지)
+        run = self_command("--selected", pane, *([client] if client else []))
+        tmux("send-keys", "-t", pane, "-X", "pipe-no-clear", fmt_escape(run))
+        return
     ctx = cursor_context(pane)
     if ctx is None:
         message(pane, "copy-mode에서 커서를 경로 위에 두고 써")
         return
-    d = resolve_context(ctx)
+    proceed(pane, client, ctx.cwd, resolve_context(ctx))
+
+
+def selected(pane, client, text):
+    cwd = tmux("display-message", "-p", "-t", pane, "#{pane_current_path}").rstrip("\n")
+    proceed(pane, client, cwd, resolve_selection(text, cwd), text)
+
+
+def proceed(pane, client, cwd, d, selected=None):
     if d.action == "open":
-        ask_place(pane, client, ctx.cwd, d.targets[0])
+        ask_place(pane, client, cwd, d.targets[0])
     elif d.action == "menu":
         show_menu(pane, client, d.targets)
     elif d.action == "missing":
-        ask_base(pane, client, d.reason)
+        ask_base(pane, client, d.reason, selected)
     else:
         message(pane, d.reason)
 
 
 def retry():
-    # 기준 pane 번호 응답: 그 pane 작업 디렉터리 기준으로 재해석, 빈 값/잘못된 값/못 찾으면 종료
+    # 기준 pane 번호 응답: 그 pane 작업 디렉터리 기준으로 재해석, 빈 값/잘못된 값이면 종료
+    # 못 찾거나 ssh pane이면 그래도 열지 확인
     r = json.loads(tmux("show-options", "-g", "-v", "@open_path_retry"))
     answer = tmux("show-options", "-g", "-v", "@open_path_answer").strip()
     pane, client = r["pane"], r["client"]
@@ -648,17 +777,38 @@ def retry():
     if base is None:
         message(pane, f"{answer}번 pane이 없어서 종료")
         return
-    ctx = cursor_context(pane)
-    if ctx is None:
-        message(pane, "copy-mode가 끝나서 종료")
-        return
-    d = resolve_context(ctx._replace(cwd=base.path))
-    if d.action == "open":
-        ask_place(pane, client, base.path, d.targets[0])
-    elif d.action == "menu":
-        show_menu(pane, client, d.targets)
+    ssh = base.command == "ssh"
+    # ssh면 상대 경로와 ~를 원격 셸이 풀도록 그대로 유지
+    cwd, home = ("", "~") if ssh else (base.path, os.path.expanduser("~"))
+    if r["selected"]:
+        d = None if ssh else resolve_selection(r["selected"], base.path)
+        t = path_target("".join(line.strip() for line in r["selected"].splitlines()), cwd, home)
     else:
-        message(pane, f"{answer}번 pane 기준({base.path})으로도 못 찾아서 종료")
+        ctx = cursor_context(pane)
+        if ctx is None:
+            message(pane, "copy-mode가 끝나서 종료")
+            return
+        d = None if ssh else resolve_context(ctx._replace(cwd=base.path))
+        t = guess_target(ctx, cwd, home)
+    if d and d.action in ("open", "menu"):
+        proceed(pane, client, base.path, d)
+        return
+    if t is None:
+        message(pane, "커서 아래에 경로가 없어")
+        return
+    ask_anyway(pane, client, base.path, t, answer if ssh else None)
+
+
+def confirm():
+    # 그래도 열지 응답: y면 ssh pane에 바로 입력하거나 열 위치 입력창으로 진행, 그 외에는 종료 (ㅛ = 한글 입력 상태의 y)
+    c = json.loads(tmux("show-options", "-g", "-v", "@open_path_confirm"))
+    if tmux("show-options", "-g", "-v", "@open_path_answer").strip() not in ("y", "Y", "ㅛ"):
+        return
+    t = Target(c["path"], c["line"])
+    if c["ssh_slot"]:
+        open_in_pane(c["pane"], c["ssh_slot"], nvim_command(t), ssh=True)
+    else:
+        ask_place(c["pane"], c["client"], c["cwd"], t)
 
 
 def pick(index, pane, client):
@@ -676,6 +826,11 @@ if __name__ == "__main__":
             place()
         elif argv == ["--retry"]:
             retry()
+        elif argv == ["--confirm"]:
+            confirm()
+        elif argv[:1] == ["--selected"] and len(argv) in (2, 3):
+            pane = argv[1]
+            selected(pane, argv[2] if len(argv) == 3 else None, sys.stdin.buffer.read().decode("utf-8", "replace"))
         elif argv[:1] == ["--pick"] and len(argv) in (3, 4):
             pane = argv[2]
             pick(int(argv[1]), pane, argv[3] if len(argv) == 4 else None)
@@ -683,6 +838,7 @@ if __name__ == "__main__":
             pane = argv[0]
             main(pane, argv[1] if len(argv) == 2 else None)
         else:
-            sys.exit("usage: open_path.py <pane_id> [client] | --pick N <pane_id> [client] | --place | --retry")
+            sys.exit("usage: open_path.py <pane_id> [client] | --selected <pane_id> [client] | --pick N <pane_id> [client]"
+                     " | --place | --retry | --confirm")
     except Exception as e:  # run-shell 출력 대신 tmux 메시지로 표시
         message(pane, f"오류: {e}")
