@@ -7,9 +7,10 @@ M.last_pane = nil
 -- last_pane 전송 시점의 에이전트 이름 키 (프로그램 교체 감지용)
 M.last_agent = nil
 
+-- pane 번호는 tmux pane_index가 아닌 고정 번호(@pane_slot, ~/.dotfiles/tmux/pane-slot.sh) 사용
 local FMT = table.concat({
   "#{pane_id}", "#{session_id}", "#{session_name}", "#{window_id}", "#{window_index}",
-  "#{pane_index}", "#{pane_current_command}", "#{pane_current_path}", "#{pane_in_mode}",
+  "#{@pane_slot}", "#{pane_current_command}", "#{pane_current_path}", "#{pane_in_mode}",
   "#{pane_dead}", "#{pane_input_off}", "#{pane_tty}", "#{pane_mode}",
 }, "\t")
 
@@ -30,13 +31,9 @@ function M.run(args, stdin)
   return res.stdout or "", res.code
 end
 
--- 대상 정보 조회 (출력 형식이 맞지 않으면 nil)
-function M.describe(target)
-  local out, code = M.run({ "display-message", "-p", "-t", target, FMT })
-  if code ~= 0 then
-    return nil
-  end
-  local f = vim.split(out:gsub("\n$", ""), "\t", { plain = true })
+-- FMT 출력 한 줄 해석 (형식이 맞지 않으면 nil)
+local function parse(line)
+  local f = vim.split(line, "\t", { plain = true })
   if #f ~= 13 or f[1]:sub(1, 1) ~= "%" then
     return nil
   end
@@ -46,7 +43,7 @@ function M.describe(target)
     session = f[3],
     window_id = f[4],
     window_index = tonumber(f[5]),
-    pane_index = tonumber(f[6]),
+    slot = tonumber(f[6]),
     wp = f[5] .. "." .. f[6],
     label = f[3] .. ":" .. f[5] .. "." .. f[6],
     cmd = f[7],
@@ -57,6 +54,31 @@ function M.describe(target)
     tty = f[12],
     mode = f[13],
   }
+end
+
+-- 대상 정보 조회 (출력 형식이 맞지 않으면 nil)
+function M.describe(target)
+  local out, code = M.run({ "display-message", "-p", "-t", target, FMT })
+  if code ~= 0 then
+    return nil
+  end
+  return parse((out:gsub("\n$", "")))
+end
+
+-- window 안에서 고정 번호가 slot인 pane 정보 (없거나 번호 중복이면 nil)
+local function find_slot(window, slot)
+  local out, code = M.run({ "list-panes", "-t", window, "-F", FMT })
+  if code ~= 0 then
+    return nil
+  end
+  local found = {}
+  for line in out:gmatch("[^\n]+") do
+    local info = parse(line)
+    if info and info.slot == slot then
+      found[#found + 1] = info
+    end
+  end
+  return #found == 1 and found[1] or nil
 end
 
 -- 입력을 pane id 로 확정 (pane id 또는 nil, 에러)
@@ -83,7 +105,7 @@ function M.resolve(input)
   if s_w then
     want_w, want_p = tonumber(s_w), tonumber(s_p)
     want_s = s_name
-    target = "=" .. input -- 세션 이름 정확 일치 (접두/패턴 일치 차단)
+    target = "=" .. s_name .. ":" .. s_w -- 세션 이름 정확 일치 (접두/패턴 일치 차단)
   else
     local me = self_pane and self_pane ~= "" and M.describe(self_pane)
     if not me then
@@ -93,21 +115,27 @@ function M.resolve(input)
     local w, p2 = input:match("^(%d+)%.(%d+)$")
     local w_only = input:match("^(%d+)$")
     if p then
-      want_p, target = tonumber(p), me.window_id .. "." .. p
+      want_p, target = tonumber(p), me.window_id
     elseif w then
-      want_w, want_p, target = tonumber(w), tonumber(p2), me.session_id .. ":" .. w .. "." .. p2
+      want_w, want_p, target = tonumber(w), tonumber(p2), me.session_id .. ":" .. w
     else
       want_w, target = tonumber(w_only), me.session_id .. ":" .. w_only
     end
   end
-  local info = M.describe(target)
+  -- 번호가 있으면 해당 고정 번호 pane, 없으면(W) window의 활성 pane
+  local info
+  if want_p then
+    info = find_slot(target, want_p)
+  else
+    info = M.describe(target)
+  end
   if not info then
     return nil, "pane 없음: " .. input
   end
   if want_s and info.session ~= want_s and info.session_id ~= want_s then
     return nil, "세션 불일치 (tmux가 다른 세션을 반환): " .. input
   end
-  if (want_w and info.window_index ~= want_w) or (want_p and info.pane_index ~= want_p) then
+  if want_w and info.window_index ~= want_w then
     return nil, "대상 불일치 (tmux가 다른 pane을 반환): " .. input
   end
   return info.id

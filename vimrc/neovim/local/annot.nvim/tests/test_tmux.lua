@@ -24,9 +24,9 @@ T.test_resolve_forms = function()
     local sh = tmux.describe(s.shell)
     H.ok(a and sh, "describe 실패")
     H.eq(tmux.resolve(s.agent), s.agent)
-    H.eq(tmux.resolve("." .. a.pane_index), s.agent)
-    H.eq(tmux.resolve(a.window_index .. "." .. a.pane_index), s.agent)
-    H.eq(tmux.resolve(a.session .. ":" .. a.window_index .. "." .. a.pane_index), s.agent)
+    H.eq(tmux.resolve("." .. a.slot), s.agent)
+    H.eq(tmux.resolve(a.window_index .. "." .. a.slot), s.agent)
+    H.eq(tmux.resolve(a.session .. ":" .. a.window_index .. "." .. a.slot), s.agent)
     H.eq(tmux.resolve(tostring(sh.window_index)), s.shell)
   end)
 end
@@ -46,7 +46,7 @@ T.test_resolve_exact_session = function()
   with_server(function(s, tmux)
     local a = tmux.describe(s.agent)
     local me = tmux.describe(s.self)
-    local wp = me.window_index .. "." .. me.pane_index -- 추가 세션 "10" 에도 존재하는 번호
+    local wp = me.window_index .. "." .. me.slot -- 추가 세션 "10" 에도 존재하는 번호
     -- 추가 세션 "10" 이 있는 상태에서 접두 일치/패턴으로 다른 세션이 잡히면 안 됨
     local other = "1"
     for _, input in ipairs({ other .. ":" .. wp, other .. "*:" .. wp, "1*:" .. wp }) do
@@ -69,10 +69,10 @@ T.test_resolve_anchored_to_self = function()
     H.eq(code, 0)
     local active = vim.trim((tmux.run({ "display-message", "-p", "-t", me.session_id, "#{window_id}" })))
     H.eq(active, sh.window_id, "활성 window가 쉘 window로 전환")
-    H.eq(tmux.resolve("." .. a.pane_index), s.agent)
-    H.eq(tmux.resolve("." .. me.pane_index), s.self)
-    H.eq(tmux.resolve(a.window_index .. "." .. a.pane_index), s.agent)
-    H.eq(tmux.resolve(me.window_index .. "." .. me.pane_index), s.self)
+    H.eq(tmux.resolve("." .. a.slot), s.agent)
+    H.eq(tmux.resolve("." .. me.slot), s.self)
+    H.eq(tmux.resolve(a.window_index .. "." .. a.slot), s.agent)
+    H.eq(tmux.resolve(me.window_index .. "." .. me.slot), s.self)
     -- tmux가 클라이언트 pane을 모르는 경우 (TMUX_PANE 없는 tmux_cmd): 기본 세션은 최근 세션 "10"
     local cfg = require("annot.config").get()
     cfg.tmux_cmd = vim.list_extend({ "env", "-u", "TMUX_PANE" }, vim.deepcopy(s.cmd))
@@ -80,7 +80,40 @@ T.test_resolve_anchored_to_self = function()
     H.eq(tmux.describe(twin).wp, a.wp, "세션 10에 같은 W.P pane 필요")
     H.eq(vim.trim((tmux.run({ "display-message", "-p", "#{session_name}" }))), "10", "기본 세션이 nvim 세션이 아님")
     H.eq(tmux.resolve(a.wp), s.agent)
-    H.eq(tmux.resolve("." .. a.pane_index), s.agent)
+    H.eq(tmux.resolve("." .. a.slot), s.agent)
+  end)
+end
+
+-- 번호는 tmux pane_index가 아닌 고정 번호(@pane_slot)로 해석 (renumber로 둘이 어긋난 상태)
+T.test_resolve_uses_slot = function()
+  with_server(function(s, tmux)
+    s.slot("renumber " .. s.agent .. " 0")
+    local raw = vim.trim((tmux.run({ "display-message", "-p", "-t", s.agent, "#{pane_index} #{@pane_slot}" })))
+    H.eq(raw, "1 0", "pane_index와 고정 번호가 어긋난 상태 필요")
+    local a = tmux.describe(s.agent)
+    local w = a.window_index
+    H.eq(tmux.resolve(".0"), s.agent)
+    H.eq(tmux.resolve(".1"), s.self)
+    H.eq(tmux.resolve(w .. ".0"), s.agent)
+    H.eq(tmux.resolve(w .. ".1"), s.self)
+    H.eq(tmux.resolve(a.session .. ":" .. w .. ".0"), s.agent)
+    H.eq(tmux.resolve(a.session_id .. ":" .. w .. ".1"), s.self)
+    -- 표시와 입력 기본값도 고정 번호
+    H.eq(a.wp, w .. ".0")
+    H.eq(a.label, a.session .. ":" .. w .. ".0")
+  end)
+end
+
+-- 고정 번호가 중복되거나 없는 pane은 추측 없이 거부
+T.test_resolve_ambiguous_or_missing_slot = function()
+  with_server(function(s, tmux)
+    tmux.run({ "set-option", "-p", "-t", s.agent, "@pane_slot", "0" })
+    local id, err = tmux.resolve(".0")
+    H.eq(id, nil, "중복 번호")
+    H.ok(type(err) == "string" and err ~= "", "에러 문자열 없음")
+    tmux.run({ "set-option", "-p", "-u", "-t", s.agent, "@pane_slot" })
+    H.eq(tmux.resolve(".0"), s.self)
+    H.eq((tmux.resolve(".1")), nil, "번호 없는 pane을 pane_index로 해석하면 안 됨")
   end)
 end
 

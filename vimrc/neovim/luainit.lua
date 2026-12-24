@@ -113,11 +113,28 @@ if vim.env.TMUX or vim.env.LC_TMUX then
     return val ~= ""
   end
 
+  -- win번 윈도우의 slot번 페인 조회
+  -- 페인 번호는 tmux index가 아닌 고정 번호(@pane_slot, ~/.dotfiles/tmux/pane-slot.sh)로 해석
+  -- 반환: { target = 페인 ID, win = 윈도우 } 또는 nil, 오류 메시지 (없거나 번호 중복)
+  local function find_pane(win, slot)
+    local out = tmux({"list-panes", "-t", ":" .. win, "-F", "#{window_index} #{@pane_slot} #{pane_id}"})
+    local ids = {}
+    for w, s, id in out:gmatch("(%d+) (%d+) (%%%d+)") do
+      if tonumber(w) == tonumber(win) and tonumber(s) == tonumber(slot) then
+        table.insert(ids, id)
+      end
+    end
+    if #ids ~= 1 then
+      return nil, "대상 없음: " .. win .. "." .. slot
+    end
+    return { target = ids[1], win = ":" .. win }
+  end
+
   -- 전송 대상 페인 결정
-  -- 반환: { target = "...", focus = "window"|"pane" } 또는 nil (전송 안함)
+  -- 반환: find_pane 결과 또는 nil (전송 안함), 오류 메시지
   local function resolve_target()
     local cur_win = tmux({"display-message", "-p", "#{window_index}"}):gsub("%s+$", "")
-    local cur_pane = tmux({"display-message", "-p", "#{pane_index}"}):gsub("%s+$", "")
+    local cur_pane = tmux({"display-message", "-p", "#{@pane_slot}"}):gsub("%s+$", "")
 
     -- 현재가 window 1, pane 1 (claude code 자신) 이면 전송 안함
     if cur_win == "1" and cur_pane == "1" then
@@ -126,25 +143,19 @@ if vim.env.TMUX or vim.env.LC_TMUX then
 
     -- 현재 페인이 1번이 아닌 경우(페인이 여러 개), 1번 페인의 AIAGENTCODE 체크
     if cur_pane ~= "1" then
-      local first_pane = cur_win .. ".1"
-      if has_aiagent_env(first_pane) then
-        return { target = first_pane, focus = "pane" }
+      local first_pane = find_pane(cur_win, "1")
+      if first_pane and has_aiagent_env(first_pane.target) then
+        return first_pane
       end
     end
 
     -- 기본: 1번 윈도우 1번 페인
-    return { target = ":1", focus = "window" }
+    return find_pane("1", "1")
   end
 
   local function focus_target(info)
-    if info.focus == "pane" then
-      tmux({"select-pane", "-t", info.target})
-    elseif info.focus == "window_pane" then
-      tmux({"select-window", "-t", info.target:match("^[^.]+")})
-      tmux({"select-pane", "-t", info.target})
-    else
-      tmux({"select-window", "-t", info.target})
-    end
+    tmux({"select-window", "-t", info.win})
+    tmux({"select-pane", "-t", info.target})
   end
 
   -- claude code 페인의 pwd 기준 경로 계산
@@ -233,9 +244,9 @@ if vim.env.TMUX or vim.env.LC_TMUX then
     local abs = suffix ~= ""
 
     if body == "" then
-      local info = resolve_target()
+      local info, err = resolve_target()
       if info then info.abs = abs end
-      return info
+      return info, err
     end
 
     local win, pane = body:match("^(%d+)%.(%d+)$")
@@ -254,17 +265,16 @@ if vim.env.TMUX or vim.env.LC_TMUX then
     end
 
     -- 대상 존재 확인 및 현재 페인(nvim 자신) 전송 방지
-    -- display-message는 없는 대상도 exit 0 이므로 결과값 비교로 판별
-    local target = tonumber(win) .. "." .. tonumber(pane)
-    local resolved = tmux({"display-message", "-p", "-t", target, "#{window_index}.#{pane_index}"}):gsub("%s+$", "")
-    if resolved ~= target then
-      return nil, "대상 없음: " .. target
+    local info, err = find_pane(win, pane)
+    if not info then
+      return nil, err
     end
-    local current = tmux({"display-message", "-p", "#{window_index}.#{pane_index}"}):gsub("%s+$", "")
-    if resolved == current then
-      return nil, "현재 페인에는 전송 불가: " .. target
+    local current = tmux({"display-message", "-p", "#{pane_id}"}):gsub("%s+$", "")
+    if info.target == current then
+      return nil, "현재 페인에는 전송 불가: " .. win .. "." .. pane
     end
-    return { target = target, focus = "window_pane", abs = abs }
+    info.abs = abs
+    return info
   end
 
   -- 전송 대상 입력 후 전송 (Esc 취소 시 미전송)
@@ -290,16 +300,22 @@ if vim.env.TMUX or vim.env.LC_TMUX then
   -- normal mode: 파일 전체를 claude code에 전송 (SSH 경유 시 대상 입력)
   vim.keymap.set("n", "<leader>b", function()
     if tmux_sock then return prompt_and_send() end
-    local info = resolve_target()
-    if not info then return end
+    local info, err = resolve_target()
+    if not info then
+      if err then vim.notify(err, vim.log.levels.WARN) end
+      return
+    end
     send_ref(info)
   end, { desc = "Send file reference to Claude Code" })
 
   -- visual mode: 선택한 라인 범위를 claude code에 전송 (SSH 경유 시 대상 입력)
   vim.keymap.set("v", "<leader>b", function()
     if tmux_sock then return prompt_and_send_visual() end
-    local info = resolve_target()
-    if not info then return end
+    local info, err = resolve_target()
+    if not info then
+      if err then vim.notify(err, vim.log.levels.WARN) end
+      return
+    end
     send_ref(info, visual_range())
     vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "n", false)
   end, { desc = "Send file reference to Claude Code" })

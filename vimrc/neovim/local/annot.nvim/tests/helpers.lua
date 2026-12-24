@@ -8,6 +8,9 @@ if not orig then
   _G.__annot_test_orig = orig
 end
 
+-- pane 고정 번호(@pane_slot) 관리 스크립트 (tmux.aiagent.conf hook과 동일)
+local SLOT_SH = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h:h:h:h:h") .. "/tmux/pane-slot.sh"
+
 -- 임시 디렉토리 생성
 function H.tmpdir()
   local d = vim.fn.tempname()
@@ -60,6 +63,11 @@ function H.tmux_server()
     return vim.trim(r.stdout or ""), r.code, r.stderr
   end
   local srv = { cmd = cmd, out = out }
+  -- 격리 서버 안에서 pane-slot.sh 실행 (run-shell이 TMUX를 격리 서버로 지정)
+  function srv.slot(args)
+    local _, code, err = t({ "run-shell", SLOT_SH .. " " .. args })
+    assert(code == 0, "pane-slot.sh " .. args .. " 실패: " .. (err or ""))
+  end
   function srv.kill()
     -- kill 전 소켓 경로 확인, kill 후 소켓 파일 삭제 (격리 소켓 이름일 때만)
     local sock = t({ "display-message", "-p", "#{socket_path}" })
@@ -74,6 +82,10 @@ function H.tmux_server()
     local full = { "tmux", "-L", name, "-f", "/dev/null", "new-session", "-d", "-x", "200", "-y", "50", "sleep 600" }
     local r = vim.system(full, { text = true, env = { TMUX_SRV = name } }):wait()
     assert(r.code == 0, "tmux new-session 실패: " .. (r.stderr or ""))
+    for _, hook in ipairs({ "after-split-window", "after-new-window", "after-new-session" }) do
+      t({ "set-hook", "-g", hook, "run-shell '" .. SLOT_SH .. " sync'" })
+    end
+    srv.slot("sync")
     srv.self = t({ "list-panes", "-t", "0", "-F", "#{pane_id}" })
     srv.agent = t({ "split-window", "-d", "-P", "-F", "#{pane_id}", "cat > " .. out })
     local sess = t({ "display-message", "-p", "-t", srv.self, "#{session_id}" })
