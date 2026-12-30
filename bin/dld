@@ -206,7 +206,7 @@ fi
 
 if [ $WEBSOCKET_SRV -ge 1 ]; then
     # ccsv.sh 와 동일하게 ccserver(WebSocket MCP 서버)를 백그라운드로 띄우고
-    # cldm 종료 시 함께 정리되도록 trap 설정
+    # dld 종료 시 함께 정리되도록 trap 설정
     CCSERVER_BIN="${CCSERVER_BIN:-$HOME/.dotfiles/aiagents/ccserver/src/index.js}"
     CCSERVER_READY_FILE="$(mktemp -t ccserver-ready.XXXXXX)"
     CCSERVER_LOG="${CCSERVER_LOG:-/tmp/ccserver-$$.log}"
@@ -222,8 +222,8 @@ if [ $WEBSOCKET_SRV -ge 1 ]; then
     trap _ccsv_cleanup EXIT INT TERM
 
     if [ ! -f "$CCSERVER_BIN" ]; then
-        echo "[cldm] ccserver가 없어: $CCSERVER_BIN" >&2
-        echo "[cldm] CCSERVER_BIN 환경변수로 경로를 지정하거나 먼저 빌드해야 해." >&2
+        echo "[dld] ccserver가 없어: $CCSERVER_BIN" >&2
+        echo "[dld] CCSERVER_BIN 환경변수로 경로를 지정하거나 먼저 빌드해야 해." >&2
         exit 1
     fi
 
@@ -235,7 +235,7 @@ if [ $WEBSOCKET_SRV -ge 1 ]; then
             break
         fi
         if ! kill -0 "$CCSERVER_PID" 2>/dev/null; then
-            echo "[cldm] ccserver 시작 실패. 로그:" >&2
+            echo "[dld] ccserver 시작 실패. 로그:" >&2
             cat "$CCSERVER_LOG" >&2
             exit 1
         fi
@@ -244,7 +244,7 @@ if [ $WEBSOCKET_SRV -ge 1 ]; then
 
     CCWSPORT="$(cat "$CCSERVER_READY_FILE" 2>/dev/null || true)"
     if [ -z "$CCWSPORT" ]; then
-        echo "[cldm] ccserver가 5초 안에 준비되지 않았어." >&2
+        echo "[dld] ccserver가 5초 안에 준비되지 않았어." >&2
         cat "$CCSERVER_LOG" >&2
         exit 1
     fi
@@ -253,11 +253,11 @@ if [ $WEBSOCKET_SRV -ge 1 ]; then
     export ENABLE_IDE_INTEGRATION="true"
     export CCWSPORT
 
-    echo "[cldm] ccserver ready on port $CCWSPORT (pid=$CCSERVER_PID, log=$CCSERVER_LOG)" >&2
-    echo "[cldm] CLAUDE_CODE_SSE_PORT=$CLAUDE_CODE_SSE_PORT" >&2
+    echo "[dld] ccserver ready on port $CCWSPORT (pid=$CCSERVER_PID, log=$CCSERVER_LOG)" >&2
+    echo "[dld] CLAUDE_CODE_SSE_PORT=$CLAUDE_CODE_SSE_PORT" >&2
 
     # tmux new-session 은 update-environment 목록 외 환경변수를 세션 안으로 전달 안 함
-    # 세션 내부 shell command 에 export 를 직접 삽입해서 cld 가 볼 수 있게 만든다
+    # 세션 내부 shell command 에 export 를 직접 삽입해서 dld 가 볼 수 있게 만든다
     _WS_EXPORTS="export CLAUDE_CODE_SSE_PORT=$CCWSPORT; export ENABLE_IDE_INTEGRATION=true; export CCWSPORT=$CCWSPORT;"
 fi
 
@@ -272,7 +272,7 @@ if [ $NON_INTERACTIVE -eq 1 ]; then
     claude "${OTHER_OPTS[@]}"
     exit $?
 elif [ $NON_INTERACTIVE -eq 11 ]; then
-    cldst "$*"
+    dldst "$*"
 fi
 
 if [ "$TMUX_AIAGENT_IDE_NVIM" = "1" ]; then
@@ -358,7 +358,7 @@ fi
 
 # SSH 환경에서 로컬 tmux 윈도우 이동 트리거
 # OSC escape sequence로 pane title을 변경하여 로컬 tmux hook을 트리거
-# SSH 환경 (로컬 tmux 밖): tmux 생성 없이 cld 직접 실행
+# SSH 환경 (로컬 tmux 밖): tmux 생성 없이 dld 직접 실행
 if [ -n "$SSH_CONNECTION" ] && [ -z "$TMUX" ]; then
     printf '\033]2;__AIDM_SWAP_WIN1__\033\\'
     sleep 0.3

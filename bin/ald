@@ -165,7 +165,7 @@ fi
 
 # SSH 환경에서 로컬 tmux 윈도우 이동 트리거
 # OSC escape sequence로 pane title을 변경하여 로컬 tmux hook을 트리거
-# SSH 환경 (로컬 tmux 밖): tmux 생성 없이 cld 직접 실행
+# SSH 환경 (로컬 tmux 밖): tmux 생성 없이 ald 직접 실행
 if [ -n "$SSH_CONNECTION" ] && [ -z "$TMUX" ]; then
     printf '\033]2;__AIDM_SWAP_WIN1__\033\\'
     sleep 0.3

@@ -1,5 +1,5 @@
 #!/bin/bash
-# dld / cld / gld / ald 공통 재시작 처리 (source 전용)
+# dld / fld / eld / ald 공통 재시작 처리 (source 전용)
 # agent 입력창에서 `! <wrapper> restart [cc]` 로 사용, cc는 화면 정리 후 재시작
 # `! restartai [cc]` 는 현재 wrapper를 찾아 같은 명령 실행
 #

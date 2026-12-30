@@ -473,7 +473,7 @@ else
     line2_parts+=("${ctx_bar} ${local_ctx_color}${ctx_remaining_int}%${C_RESET}")
 fi
 
-# IDE integration status (cldm -ws 로 ccserver 붙었을 때 CLAUDE_CODE_SSE_PORT + ENABLE_IDE_INTEGRATION 가 export 됨)
+# IDE integration status (dld -ws 로 ccserver 붙었을 때 CLAUDE_CODE_SSE_PORT + ENABLE_IDE_INTEGRATION 가 export 됨)
 if [ -n "$CLAUDE_CODE_SSE_PORT" ] && [ -n "$ENABLE_IDE_INTEGRATION" ]; then
     line2_parts+=("${C_GREEN}IDE(${CLAUDE_CODE_SSE_PORT})${C_RESET}")
 else

@@ -17,7 +17,7 @@ if [ $# -gt 0 ]; then
 elif [ ! -t 0 ]; then
     PROMPT=$(cat)
 	# heredoc 지원
-	# cldst o <<'EOF'
+	# dldst o <<'EOF'
 	# 특문 테스트 '"!@$#%^
 	# EOF
 else

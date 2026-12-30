@@ -1847,9 +1847,6 @@ alias aitov="aito v"
 if [ -n "$(command -v claude)" ]; then
     # alias claude="ANTHROPIC_MODEL=claude-sonnet-4-20250514 claude "
     # alias vim=/usr/bin/vim
-    alias cldie=". $HOME/.dotfiles/bin/cldi;"
-    alias cl=cldi
-    alias cldp="ANTHROPIC_API_KEY='' claude -p --output-format text "
     function clcc() {
         if [ $# -eq 0 ]; then
             local answer=""

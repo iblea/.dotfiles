@@ -1,5 +1,5 @@
 #!/bin/bash
-# SSH 환경에서 aiagent(cldm, codm, gldm ... etc) 가 보낸 OSC 트리거를 감지하여 로컬 tmux 윈도우를 1번으로 이동
+# SSH 환경에서 aiagent 가 보낸 OSC 트리거를 감지하여 로컬 tmux 윈도우를 1번으로 이동
 # tmux pane-title-changed hook에서 호출됨
 # 사용법: tmux-aidm-hook.sh <pane_title> <pane_id>
 
